@@ -1,0 +1,3 @@
+third_party/** linguist-vendored
+openpgp/patches/ml-dsa/** linguist-vendored
+format/tests/golden/** linguist-generated binary

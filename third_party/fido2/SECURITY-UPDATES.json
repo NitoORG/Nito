@@ -1,0 +1,21 @@
+{
+  "date": "2026-11-01",
+  "zlib": {
+    "version": "1.3.2",
+    "upstream_sha256": "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16",
+    "patched_archive_sha256": "dd84a2433efe753ee3cabae27af8d3fcf999ef4aaaa4f3410aead5ebf7ca324b",
+    "patches": [
+      {
+        "file": "source/patches/CVE-2026-85091.patch",
+        "sha256": "110ff14375733173d8aa54574473424fbd7dfe4b81f1ca34a759c6fe14b15b14",
+        "url": "https://github.com/madler/zlib/commit/df84af25dc1942490e1d1c899a07619152a46148.patch",
+        "commit": "df84af25dc1942490e1d1c899a07619152a46148",
+        "cve": "CVE-2026-85091"
+      }
+    ],
+    "changed_archive_members": [
+      "zlib-1.3.2/gzwrite.c"
+    ],
+    "all_other_upstream_members_unchanged": true
+  }
+}

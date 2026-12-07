@@ -1,0 +1,21 @@
+{
+  "name": "OpenSSH",
+  "version": "10.6p2",
+  "release_date": "2026-11-05",
+  "url": "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz",
+  "archive": "source/openssh-10.6p2.tar.gz",
+  "sha256": "9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b",
+  "published_sha256_base64": "muRIcgkM8vBrPPn/FH5/FvMJZxNAdj7S+ZJIOYrinVs=",
+  "checksum_source": "https://www.openssh.org/releasenotes.html",
+  "components": [
+    "libcrux_internal.h",
+    "openbsd-compat/bcrypt_pbkdf.c",
+    "openbsd-compat/blowfish.c",
+    "openbsd-compat/blf.h",
+    "LICENCE",
+    "version.h"
+  ],
+  "changes": "None. Exact upstream files selected for the built-in Nito key generator. No SSH executable is included.",
+  "libcrux_revision": "c46481ce3cd1cc8315e90db114581d8c992c3d7d",
+  "libcrux_license": "MIT; copied from the retained notice in libcrux_internal.h."
+}

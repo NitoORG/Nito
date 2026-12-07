@@ -1,0 +1,256 @@
+--- a/src/algebra.rs
++++ b/src/algebra.rs
+@@ -54,6 +54,31 @@
+     fn decompose<TwoGamma2: Unsigned>(self) -> (Elem, Elem);
+ }
+ 
++pub(crate) trait ConstantTimeDiv: Unsigned {
++    const CT_DIV_SHIFT: usize;
++    const CT_DIV_MULTIPLIER: u64;
++
++    #[allow(clippy::inline_always)]
++    #[inline(always)]
++    fn ct_div(x: u32) -> u32 {
++        let x64 = u64::from(x);
++        let quotient = (x64 * Self::CT_DIV_MULTIPLIER) >> Self::CT_DIV_SHIFT;
++        #[allow(clippy::cast_possible_truncation, clippy::as_conversions)]
++        let result = quotient as u32;
++        result
++    }
++}
++
++impl<M> ConstantTimeDiv for M
++where
++    M: Unsigned,
++{
++    const CT_DIV_SHIFT: usize = 48;
++
++    #[allow(clippy::integer_division_remainder_used)]
++    const CT_DIV_MULTIPLIER: u64 = (1u64 << Self::CT_DIV_SHIFT).div_ceil(M::U64);
++}
++
+ impl Decompose for Elem {
+     // Algorithm 36 Decompose
+     fn decompose<TwoGamma2: Unsigned>(self) -> (Elem, Elem) {
+@@ -63,8 +88,8 @@
+         if r_plus - r0 == Elem::new(BaseField::Q - 1) {
+             (Elem::new(0), r0 - Elem::new(1))
+         } else {
+-            let mut r1 = r_plus - r0;
+-            r1.0 /= TwoGamma2::U32;
++            let diff = r_plus - r0;
++            let r1 = Elem::new(TwoGamma2::ct_div(diff.0));
+             (r1, r0)
+         }
+     }
+@@ -90,10 +115,8 @@
+     }
+ 
+     // FIPS 204 defines the infinity norm differently for signed vs. unsigned integers:
+-    //
+     // * For w in Z, |w|_\infinity = |w|, the absolute value of w
+     // * For w in Z_q, |W|_infinity = |w mod^\pm q|
+-    //
+     // Note that these two definitions are equivalent if |w| < q/2.  This property holds for all of
+     // the signed integers used in this crate, so we can safely use the unsigned version.  However,
+     // since mod_plus_minus is also unsigned, we need to unwrap the "negative" values.
+@@ -259,4 +282,26 @@
+             assert_eq!(xx, x.0);
+         }
+     }
+-}
++    fn division_and_decomposition_full_field<M: Unsigned>() {
++        for x in 0..BaseField::Q {
++            assert_eq!(M::ct_div(x), x / M::U32);
++            let input = Elem::new(x);
++            let low = input.mod_plus_minus::<M>();
++            let difference = input - low;
++            let expected = if difference == Elem::new(BaseField::Q - 1) {
++                (Elem::new(0), low - Elem::new(1))
++            } else {
++                (Elem::new(difference.0 / M::U32), low)
++            };
++            assert_eq!(input.decompose::<M>(), expected);
++        }
++    }
++
++    #[test]
++    fn r112_constant_time_division_all_ml_dsa_parameters() {
++        division_and_decomposition_full_field::<<crate::MlDsa44 as ParameterSet>::TwoGamma2>();
++        division_and_decomposition_full_field::<<crate::MlDsa65 as ParameterSet>::TwoGamma2>();
++        division_and_decomposition_full_field::<<crate::MlDsa87 as ParameterSet>::TwoGamma2>();
++    }
++
++}
+--- a/src/ntt.rs
++++ b/src/ntt.rs
+@@ -50,28 +50,39 @@
+     fn ntt(&self) -> Self::Output;
+ }
+ 
++#[allow(clippy::inline_always)]
++#[inline(always)]
++fn ntt_layer<const LEN: usize, const ITERATIONS: usize>(w: &mut [Elem; 256], m: &mut usize) {
++    for i in 0..ITERATIONS {
++        let start = i * 2 * LEN;
++        *m += 1;
++        let z = ZETA_POW_BITREV[*m];
++        for j in start..(start + LEN) {
++            let t = z * w[j + LEN];
++            w[j + LEN] = w[j] - t;
++            w[j] = w[j] + t;
++        }
++    }
++}
++
+ impl Ntt for Polynomial {
+     type Output = NttPolynomial;
+ 
+     // Algorithm 41 NTT
+     fn ntt(&self) -> Self::Output {
+-        let mut w = self.0.clone();
+-
++        let mut w: [Elem; 256] = self.0.clone().into();
+         let mut m = 0;
+-        for len in [128, 64, 32, 16, 8, 4, 2, 1] {
+-            for start in (0..256).step_by(2 * len) {
+-                m += 1;
+-                let z = ZETA_POW_BITREV[m];
+-
+-                for j in start..(start + len) {
+-                    let t = z * w[j + len];
+-                    w[j + len] = w[j] - t;
+-                    w[j] = w[j] + t;
+-                }
+-            }
+-        }
+-
+-        NttPolynomial::new(w)
++
++        ntt_layer::<128, 1>(&mut w, &mut m);
++        ntt_layer::<64, 2>(&mut w, &mut m);
++        ntt_layer::<32, 4>(&mut w, &mut m);
++        ntt_layer::<16, 8>(&mut w, &mut m);
++        ntt_layer::<8, 16>(&mut w, &mut m);
++        ntt_layer::<4, 32>(&mut w, &mut m);
++        ntt_layer::<2, 64>(&mut w, &mut m);
++        ntt_layer::<1, 128>(&mut w, &mut m);
++
++        NttPolynomial::new(w.into())
+     }
+ }
+ 
+@@ -89,6 +100,24 @@
+     fn ntt_inverse(&self) -> Self::Output;
+ }
+ 
++#[allow(clippy::inline_always)]
++#[inline(always)]
++fn ntt_inverse_layer<const LEN: usize, const ITERATIONS: usize>(
++    w: &mut [Elem; 256],
++    m: &mut usize,
++) {
++    for i in 0..ITERATIONS {
++        let start = i * 2 * LEN;
++        *m -= 1;
++        let z = -ZETA_POW_BITREV[*m];
++        for j in start..(start + LEN) {
++            let t = w[j];
++            w[j] = t + w[j + LEN];
++            w[j + LEN] = z * (t - w[j + LEN]);
++        }
++    }
++}
++
+ impl NttInverse for NttPolynomial {
+     type Output = Polynomial;
+ 
+@@ -96,23 +125,19 @@
+     fn ntt_inverse(&self) -> Self::Output {
+         const INVERSE_256: Elem = Elem::new(8_347_681);
+ 
+-        let mut w = self.0.clone();
+-
++        let mut w: [Elem; 256] = self.0.clone().into();
+         let mut m = 256;
+-        for len in [1, 2, 4, 8, 16, 32, 64, 128] {
+-            for start in (0..256).step_by(2 * len) {
+-                m -= 1;
+-                let z = -ZETA_POW_BITREV[m];
+-
+-                for j in start..(start + len) {
+-                    let t = w[j];
+-                    w[j] = t + w[j + len];
+-                    w[j + len] = z * (t - w[j + len]);
+-                }
+-            }
+-        }
+-
+-        INVERSE_256 * &Polynomial::new(w)
++
++        ntt_inverse_layer::<1, 128>(&mut w, &mut m);
++        ntt_inverse_layer::<2, 64>(&mut w, &mut m);
++        ntt_inverse_layer::<4, 32>(&mut w, &mut m);
++        ntt_inverse_layer::<8, 16>(&mut w, &mut m);
++        ntt_inverse_layer::<16, 8>(&mut w, &mut m);
++        ntt_inverse_layer::<32, 4>(&mut w, &mut m);
++        ntt_inverse_layer::<64, 2>(&mut w, &mut m);
++        ntt_inverse_layer::<128, 1>(&mut w, &mut m);
++
++        INVERSE_256 * &Polynomial::new(w.into())
+     }
+ }
+ 
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -877,16 +877,16 @@
+         P: MlDsaParams + PartialEq,
+     {
+         let kp = P::key_gen_internal(&Default::default());
+-        let sk = kp.signing_key;
+-        let vk = kp.verifying_key;
++        let sk = &kp.signing_key;
++        let vk = &kp.verifying_key;
+ 
+         let vk_bytes = vk.encode();
+         let vk2 = VerifyingKey::<P>::decode(&vk_bytes);
+-        assert!(vk == vk2);
++        assert!(vk == &vk2);
+ 
+         let sk_bytes = sk.encode();
+         let sk2 = SigningKey::<P>::decode(&sk_bytes);
+-        assert!(sk == sk2);
++        assert!(sk == &sk2);
+ 
+         let M = b"Hello world";
+         let rnd = Array([0u8; 32]);
+@@ -908,8 +908,8 @@
+         P: MlDsaParams,
+     {
+         let kp = P::key_gen_internal(&Default::default());
+-        let sk = kp.signing_key;
+-        let vk = kp.verifying_key;
++        let sk = &kp.signing_key;
++        let vk = &kp.verifying_key;
+ 
+         let M = b"Hello world";
+         let rnd = Array([0u8; 32]);
+@@ -941,8 +941,8 @@
+             rng.fill(seed_data);
+ 
+             let kp = P::key_gen_internal(&seed);
+-            let sk = kp.signing_key;
+-            let vk = kp.verifying_key;
++            let sk = &kp.signing_key;
++            let vk = &kp.verifying_key;
+ 
+             let M = b"Hello world";
+             let rnd = Array([0u8; 32]);
+@@ -963,3 +963,7 @@
+         many_round_trip_test::<MlDsa87>();
+     }
+ }
++
++#[cfg(test)]
++#[path = "../tests/r112_vectors.rs"]
++mod r112_vectors;

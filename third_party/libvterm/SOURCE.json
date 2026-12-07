@@ -1,0 +1,12 @@
+{
+  "name": "libvterm",
+  "version": "0.3.3",
+  "url": "https://www.leonerd.org.uk/code/libvterm/libvterm-0.3.3.tar.gz",
+  "archive": "source/libvterm-0.3.3.tar.gz",
+  "sha256": "09156f43dd2128bd347cbeebe50d9a571d32c64e0cf18d211197946aff7226e0",
+  "license": "MIT",
+  "changes": "src/vterm_internal.h retains the existing Windows guard for the GCC visibility attribute. Other selected source files and headers are unmodified upstream.",
+  "patches": [
+    "windows-visibility.patch"
+  ]
+}

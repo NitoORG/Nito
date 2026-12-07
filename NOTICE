@@ -1,0 +1,16 @@
+Nito open components
+Copyright (c) 2026 Nito.org
+
+This product includes software developed by Nito.org (https://nito.org),
+licensed under the Apache License, Version 2.0.
+
+openpgp/patches/ml-dsa contains the ml-dsa crate by the RustCrypto developers
+with security and secret-memory patches; it keeps its own Apache-2.0/MIT licence.
+
+format/third_party/unicode/default_ignorable_ranges.inc is derived from the
+Unicode Character Database (Unicode License v3).
+
+"Nito" and the Nito logo are names and marks of Nito.org. The Apache License
+does not grant permission to use them, except as required for describing the
+origin of the work. The Nito application is not part of this repository and is
+distributed only through https://nito.org under the Nito Freeware License.

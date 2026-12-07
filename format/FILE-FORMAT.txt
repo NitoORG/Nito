@@ -1,0 +1,401 @@
+NITOENC5: FORMAT VERSION 5
+Specification date: 2026-11-15
+Source of truth for the frozen version-5 wire format.
+Changes require a new format version and a separate retained reader.
+
+EXACTE BYTE-INDELING
+Alle gehele getallen unsigned big-endian. Een bytebereik is inclusief beide
+grenzen. Gereserveerde bytes moeten nul zijn. Ongeldige aantallen, lengtes,
+overlopen, dubbele identiteiten of overlap worden vóór allocatie geweigerd.
+
+1. BESTANDSINDELING
+  [kop A:2048][bootstrap A][regio A]
+  [kop B:2048][bootstrap B][regio B]
+  [kop C:2048][bootstrap C]
+Koppen en bootstrap-kopieën zijn byte-identiek. Regio B bevat byte-identieke
+kopieën van ALLE ciphertext-blokken, in omgekeerde fysieke volgorde. De twee
+regio's bevatten samen de acht-of-minder pariteitssymbolen per stripe.
+De afstanden en totale lengte worden opnieuw berekend uit de gevalideerde kop;
+de lezer vertrouwt geen vrij gekozen offsets. Afkappen is een afzonderlijk
+kenmerk van het resultaat; extra bytes gelden ook als schade.
+
+2. KOPFRAME: 2048 BYTES
+    0..7      ASCII NITOENC5
+    8..9      versie = 5
+   10..11     framelengte = 2048
+   12..31     gereserveerd
+   32..1951   12 herstel-symbolen van ieder 160 bytes:
+                128 bytes symbool + 32 bytes SHA3-256
+ 1952..2047   gereserveerd
+Symbolen 0..7 zijn de opeenvolgende 128-byte delen van de descriptor hieronder;
+8..11 zijn Reed-Solomon-pariteit (8 gegevens + 4 pariteit). Hun SHA3 is over
+ASCII 'Nito/v5/root-shard' gevolgd door een nulbyte, u16 symboolnummer en de
+128 symboolbytes. Checksums bepalen mogelijke erasures; de kop-MAC blijft de
+authenticiteitscontrole. Ook bij schade aan de locator wordt offset nul geprobeerd.
+Verdere koppen worden begrensd gezocht op de magic, met maximaal acht structureel
+geldige kandidaten en maximaal drie verschillende Argon2-afleidingen. Alleen
+een volgens zijn eigen berekende indeling correct geplaatste kop kan gelden.
+Twee geauthenticeerde maar verschillende descriptors: weigeren, niet gokken.
+Een omgevallen bit in de locatorversie (bijvoorbeeld 5 naar 6) mag herstel van
+geldige versie-5-koppen niet verhinderen. Eerst bekende/gevonden versie-5-koppen
+begrensd herstellen en verifiëren; alleen als geen geldige v5-kop bruikbaar is
+mag een hogere familieversie de melding 'nieuwere Nito nodig' geven.
+
+3. DESCRIPTOR: PRECIES 1024 BYTES
+    0..7      ASCII NITODC05
+    8..9      formaatversie = 5
+   10         purpose
+   11         sleutelmodus: 1=wachtwoord, 2=ontgrendelde vaultsleutel
+   12..15     blokgrootte = 65536
+   16..19     aantal datablokken N = ceil(gedecodeerde lengte/65536), binnen routelimiet
+   20..23     gereserveerd (recordaantal is versleuteld)
+   24..31     totale gedecodeerde lengte, binnen routelimiet hieronder
+   32..35     bootstraplengte, 0..2097152
+   36..39     aantal stripes S = ceil(N/20)
+   40..71     gereserveerd (inhoudsopgaven zijn versleuteld)
+   72..79     exacte volledige bestandslengte
+   80..87     gereserveerd (aanmaaktijd is versleuteld)
+   88..119    willekeurige salt, 32 bytes
+  120..131    willekeurige basisnonce, 12 bytes
+  132..163    willekeurige bestands-ID, 32 bytes
+  164..195    vault-ID, 32 bytes; nul bij wachtwoordmodus
+  196..227    gereserveerd (snapshotrevisie is versleuteld)
+  228..231    Argon2-geheugen, 131072 KiB bij wachtwoordmodus
+  232..235    Argon2-passes, 3
+  236..239    Argon2-lanes, 4
+  240..243    Argon2-threads, 1
+  244..247    Argon2-versie, 0x13
+  248..249    creator-versielengte, 1..32
+  250..281    creator-versie, ASCII 0x21..0x7e, gevolgd door nulvulling
+  282..313    SHA3-256 van de oorspronkelijke bootstrapbytes
+  314..345    gereserveerd (manifest-HMAC is versleuteld)
+  346..347    maximale data-k = 20
+  348..349    maximale data-m = 8
+  350..351    kop-k = 8
+  352..353    kop-m = 4
+  354..355    kop-symboolgrootte = 128
+  356..359    maximale ciphertext-bloklengte = 65552
+  360..363    maximale data-pariteitsslotlengte = 65616
+  364..367    kopframelengte = 2048
+  368..375    exacte lengte regio A
+  376..383    exacte lengte regio B
+  384..391    gecodeerde lengte van één bootstrapkopie
+  392..399    berekende bestandsoffset kop B
+  400..407    berekende bestandsoffset kop C
+  408..415    berekende bestandsoffset eerste datablok
+  416..427    eigen willekeurige nonce voor descriptorversleuteling, 12 bytes
+  428..911    AES-256-GCM-ciphertext van 484 bytes descriptorinhoud
+  912..927    descriptor-GCM-tag, 16 bytes
+  928..959    SHA3-256 over descriptorbytes 0..927
+  960..991    kop-HMAC-SHA-256 over bytes 0..959 EN 992..1023
+  992..1023   gereserveerd
+De rootHash voor blokken en records is SHA3-256 over bytes 0..959 EN 992..1023.
+De checksum bevat dus GEEN MAC; de MAC bevat de checksum. Geen cirkel.
+Descriptor-AAD = ASCII 'Nito/v5/descriptor' || nulbyte
+                 || descriptorbytes 0..415 || descriptorbytes 992..1023.
+De sleutel heeft een eigen HKDF-label 'Nito/v5/descriptor'; deze nonce is
+onafhankelijk van de basisnonce voor datablokken. Ontsleutelde inhoud (484 bytes):
+    0..7      ASCII NITOSEC5
+    8..15     aanmaaktijd, UTC Unix-seconden
+   16..19     recordaantal, 1..16384
+   20..23     aantal opgave-items, exact gelijk aan recordaantal
+   24..27     lengte van één inhoudsopgave M
+   28..31     gereserveerd
+   32..39     positie inhoudsopgave 0 = 0
+   40..47     positie inhoudsopgave 1 = M + floor(R/2)
+   48..55     positie inhoudsopgave 2 = 2*M + R
+   56..87     snapshotrevisie, 32 bytes
+   88..119    manifest-HMAC-SHA-256
+  120..127    totale gegevenssom, u64
+  128..483    gereserveerd
+Al deze velden worden pas na kop-MAC en descriptor-GCM gecontroleerd. Revisie
+is niet nodig vóór ontgrendeling en blijft volledig versleuteld. RootHash bindt
+de ciphertext van deze descriptor; de datablokken binden bovendien de revisie.
+In vaultmodus zijn de vijf Argon2-velden nul. Salt blijft altijd nieuw.
+Een snapshotrevisie is nieuw per inhoudswijziging; voor de interne uploadcache
+(applicatieveld 8) en back-upgezondheidscache (veld 9) blijft de bewerkingsrevisie
+behouden, met exacte veldvergelijking vóór opslaan. Bestands-ID/salt/nonce blijven
+ook bij die uitzondering nieuw, zodat oude ciphertext niet kan worden ingeplakt.
+
+Purpose-codes: 1 backup, 2 SSH-sleutel, 3 certificaatbundel, 4 opgeslagen CA-key,
+6 intern netwerk, 7 ingepakte vaultsleutel, 8 contacten, 9 nito.data/eigen kopie,
+10 Editor-concept. Alle andere waarden weigeren. Een voorlopige purpose uit
+een publieke kop geeft nooit toestemming om ongeauthenticeerde inhoud te importeren.
+Toegestane combinaties (modus; recordtypes):
+  1: wachtwoord; 1..8 en 12.  2: wachtwoord; één record van type 3.
+  3: wachtwoord; type 4.  4: wachtwoord; één record van type 11.
+  6: wachtwoord; één record van type 11.
+  7: wachtwoord; één record van type 11.
+  8: wachtwoord; type 5 en 6, uitsluitend publieke contactafhankelijkheden.
+  9: vault; types 1..9.  10: vault; één record van type 10.
+Bij iedere andere combinatie: weigeren. Recordnamen zijn nooit bestandsdoelen.
+Routelimieten, afzonderlijk afdwingen vóór verder lezen/alloceren:
+  purpose 1 en 9: gegevenssom <=524288000 bytes (500 MiB), volledige gedecodeerde
+  stroom inclusief alle metadata <=655360000 bytes (625 MiB), N<=10000,
+  volledig invoerbestand <=2147483648 bytes (2 GiB).
+  overige purposes: gegevenssom <=16777216 bytes (16 MiB), volledige gedecodeerde
+  stroom <=67108864 bytes (64 MiB), N<=1024, invoerbestand <=201326592 bytes (192 MiB).
+De limiet geldt zowel op verklaarde lengtes als op daadwerkelijk verwerkte bytes.
+Per-onderdeel-validatie en bestaande grenzen voor afzonderlijke sleutels blijven
+gelden. Geen grote allocatie op basis van een onbewezen lengte in de publieke kop.
+
+4. SLEUTELS, BLOK EN AAD
+Argon2id exact volgens bovenstaande parameters; andere waarden weigeren, niet
+automatisch aannemen. HKDF-SHA-256, extract met salt, expand met zes gescheiden
+ASCII-labels 'Nito/v5/header', 'Nito/v5/block', 'Nito/v5/parity', 'Nito/v5/record',
+'Nito/v5/manifest' en 'Nito/v5/descriptor',
+ieder gevolgd door nulbyte, u16 versie, u8 modus, u8 purpose en 32-byte bestands-ID.
+Iedere afgeleide sleutel is 32 bytes. Lokale opslag gebruikt de ontgrendelde
+vaultsleutel als master, zonder opnieuw Argon2 op een exportwachtwoord te doen.
+Manifest-HMAC-invoer = ASCII 'Nito/v5/manifest' || nulbyte || bestands-ID
+                      || u8(modus) || u8(purpose) || volledige manifestbytes.
+Er staat dus GEEN publiek, ongekeyd hash van de plaintext-inhoudsopgave in de kop.
+Volgorde zonder cirkel: gegevenshashes/manifest; zes sleutels; manifest-HMAC;
+descriptorversleuteling; kopchecksum/kop-MAC; record-MAC; blokversleuteling; pariteit.
+
+Datablok i: AES-256-GCM(ciphertext van P_i bytes) || 16-byte tag.
+P_i = min(65536, gedecodeerde lengte - i*65536). Geen vulling op schijf.
+Eerst N exact vergelijken met ceil(lengte/65536); pas daarna P_i berekenen.
+Nonce = basisnonce XOR (vier nulbytes || u64(i)); één encryptie per index.
+AAD = ASCII 'Nito/v5/block' || nulbyte || u16(5) || u8(modus) || u8(purpose)
+      || rootHash(32) || bestands-ID(32) || revisie(32)
+      || u32(i) || u32(N) || u32(P_i) || u8(i==N-1).
+Ciphertext-kopieën worden gekopieerd, nooit nogmaals met dezelfde nonce versleuteld.
+
+5. REED-SOLOMON EN FYSIEKE PLAATSING
+GF(256), primitieve polynoom 0x11d. Voor k gegevens en m pariteit:
+V[a,b] = a^b in GF(256), a=0..k+m-1, b=0..k-1, met 0^0=1.
+G = V * inverse(V[0..k-1,*]); de eerste k rijen zijn de identiteitsmatrix.
+Matrixinversie en reconstructie worden begrensd op maximaal 20 gegevenssymbolen.
+
+Stripe g bestaat uit datablokken i=g+j*S die kleiner zijn dan N. Noem het aantal
+k_g; m_g=ceil(2*k_g/5), dus 40% afgerond naar boven. Symboolbreedte W_g is de
+grootste ciphertext-lengte binnen die stripe. Kortere symbolen worden uitsluitend
+voor de pariteitsberekening rechts met nul aangevuld. Die staart moet na herstel
+ook nul zijn. Zo blijft één klein bestand één klein gegevensblok.
+
+Regio A: datablokken i in oplopende volgorde. a_g=ceil(m_g/2). Na ieder blok
+met stripepositie j wordt één pariteitssymbool toegevoegd als
+floor((j+1)*a_g/k_g) > floor(j*a_g/k_g). Zijn nummer is die eerste floor minus 1.
+Regio B: blokken in aflopende volgorde. b_g=floor(m_g/2). Dezelfde regel met b_g;
+pariteitsnummer = a_g + floor((j+1)*b_g/k_g)-1. Zo ligt de pariteit verspreid,
+en zitten de twee datakopieën in verschillende helften van het bestand.
+Ook in regio B blijft j de oorspronkelijke stripepositie (i-g)/S; geen hernummering.
+Zijn beide kopieën geldig maar verschillend, dan stoppen in plaats van kiezen.
+
+Elk data-pariteitsslot: W_g pariteitsbytes || SHA3-256(32) || HMAC-SHA-256(32).
+Checksuminvoer = ASCII 'Nito/v5/parity' || nulbyte || rootHash || u32(g)
+                || u32(pariteitsnummer) || u32(W_g) || pariteitsbytes.
+De HMAC gebruikt de pariteitssleutel over dezelfde domein/context met de checksum
+in plaats van de pariteitsbytes. Herstel gebruikt alleen correct geauthenticeerde
+pariteit en accepteert daarna uitsluitend blokken met opnieuw geldige GCM-tag.
+Een gezonde status vereist óók herberekenen en vergelijken van alle pariteit.
+
+Bootstrap: publieke, zelf begrensde ingepakte sleutelmetadata, maximaal 2 MiB.
+Splits in symbolen van 1024 bytes (laatste korter), dezelfde verkorte 20+8-RS en
+transpositie, met een EIGEN aantal stripes: S_boot=ceil(ceil(bootstraplengte/1024)/20).
+Een bootstrap van lengte nul heeft geen symbolen/pariteit en gebruikt SHA3(empty).
+Bij een korte eindstripe is de pariteitsbreedte de grootste eigen symboollengte.
+Voeg na de gegevenssymbolen de m_g pariteitssymbolen gelijkmatig
+toe met dezelfde floor-regel met a_g=m_g. Elk symbool krijgt 32-byte SHA3:
+ASCII 'Nito/v5/bootstrap' || nulbyte || bestands-ID || u32(g) || u32(symboolnummer)
+|| u32(symboollengte) || symboolbytes. Gegevensnummers 0..k_g-1, pariteit daarna.
+Bootstrappariteit is bewust zonder sleutel verifieerbaar om de sleutelmetadata
+vóór ontgrendeling te kunnen herstellen. De herstelde volledige bootstrap moet
+de descriptorhash halen; daarna authenticeert de kop-MAC die hash met de sleutel.
+Gegevenspariteit hangt niet van bootstrappariteit af. Geen afhankelijkheidscirkel.
+
+6. RECORDS: GEGEVENS EN ONDERDEELGRENZEN
+Recordprefix: precies 128 bytes; daarna id, naam en de ongewijzigde gegevens.
+    0..7      ASCII NITOREC5
+    8..9      type
+   10..11     vlaggen = 0
+   12..15     idlengte in bytes, 1..256
+   16..19     naamlengte in bytes, 0..256
+   20..23     gereserveerd
+   24..31     gegevenslengte, binnen de resterende gegevensgrens voor deze route
+   32..63     revisie, exact gelijk aan de snapshotrevisie
+   64..95     SHA3-256 van de gegevens
+   96..127    record-HMAC-SHA-256
+HMAC-invoer = ASCII 'Nito/v5/record' || nulbyte || rootHash
+             || u64(recordoffset in de virtuele recordstroom)
+             || prefixbytes 0..95 || idbytes || naambytes.
+Id/naam: geldige canonieke UTF-8, NFC; geen NUL, controls of onzichtbare tekens.
+Hieronder vallen alle Default_Ignorable_Code_Point-waarden uit Unicode 17.0.0
+(4174 codepunten), naast de control-, format-, regel- en paragraafcategorieën.
+Deze v5-uitsluitingslijst blijft vast; de grenzen staan in unicode_scalar.h.
+Per type blijven alle huidige strengere naam-, sleutel- en certificaatcontroles.
+Gegevens worden alleen gebruikt bij geldige HMAC én SHA3 én alle betrokken AEAD-
+blokken. De aparte HMAC voorkomt dat een nagemaakte recordkop in een gebruikers-
+notitie als top-level record kan gelden wanneer alle inhoudsopgaven ontbreken.
+
+Types: 1 profielen+groepen+volgorde, 2 instellingengroep, 3 SSH-sleutel,
+4 CA/certificaat, 5 GPG-sleutel, 6 contacten, 7 GPG-geschiedenis,
+8 trusted server (één server), 9 intern applicatieveld, 10 Editor-concept,
+11 klein intern secret/wrapped-key-record, 12 script (één script).
+Onbekende types niet importeren.
+Geen dubbele combinatie (type,id). Toegelaten types worden bovendien door
+purpose beperkt. Gegevens binnen een record gebruiken de bestaande strenge
+itemparsers, geen uitvoerbare code of willekeurige bestandsverwijzingen.
+
+Type 12 bestaat alleen bij purpose 1: id = de 32 hexadecimale tekens van het script,
+naam = de scriptnaam (NFC) of 'Script' wanneer die geen geldige recordnaam is,
+gegevens = de canonieke bibliotheekcodering ('NITOSCRIPTS1') van precies dat ene
+script, hoogstens 266240 bytes; hoogstens 2000 zulke records. nito.data bewaart
+de bibliotheek als beheerd bestand 'scripts' in type 9, niet als type 12.
+
+Type 9 bewaart bij purpose 9 ook de aanwezigheid van een canonieke lege lokale
+certificaat- of GPG-store: id exact 'empty-store:certificates' of 'empty-store:gpg',
+naam leeg, gegevens exact één byte 0x31 (ASCII '1'). De lege store heeft geen
+bijbehorende sleutel-, certificaat-, contact- of geschiedenisinformatie; zo'n
+markering naast een niet-lege store is ongeldig. Bij lezen wordt uitsluitend de
+canonieke lege bestaande store-serialisatie teruggezet, zonder bestandspad.
+Deze markeringen zijn niet toegestaan in draagbare exports of andere purposes.
+
+7. INHOUDSOPGAVE: DRIE IDENTIEKE VERSLEUTELDE KOPIEËN
+Manifestprefix: 64 bytes.
+    0..7      ASCII NITOTOC5
+    8..9      versie = 5
+   10..11     gereserveerd
+   12..15     aantal records
+   16..23     totale manifestlengte M
+   24..55     SHA3-256 over alle volgende manifestitems
+   56..63     gereserveerd
+Per manifestitem: 104 bytes, daarna id en naam.
+    0..1      type
+    2..3      vlaggen = 0
+    4..7      idlengte
+    8..11     naamlengte
+   12..15     recordkoplengte = 128 + idlengte + naamlengte
+   16..23     recordoffset in de virtuele recordstroom
+   24..31     totale recordlengte
+   32..39     gegevenslengte
+   40..71     revisie
+   72..103    SHA3-256 gegevens
+Items staan in recordoffsetvolgorde en bedekken de recordstroom exact, zonder
+gaten/overlap. Metadata moet overeenkomen met de geauthenticeerde recordprefix.
+
+R is de lengte van de recordstroom ZONDER inhoudsopgaven; H=floor(R/2).
+Gedecodeerde fysieke stroom:
+  manifest || eerste H recordstroombytes || manifest || overige bytes || manifest
+Een record kan fysiek door de middelste inhoudsopgave worden onderbroken.
+De lezer gebruikt daarom virtuele recordoffsets; bij reconstrueren slaat hij
+precies de drie uit de kop berekende manifestgebieden over. De bijbehorende
+geldige/ongeldige blokbereiken blijven meegaan. Geen onleesbare bytes invullen.
+M = 64 + som(104+idlengte+naamlengte); totaal = 3*M+R, binnen de routelimiet.
+De gegevenssom is som(gegevenslengte) en sluit recordkoppen/opgaven uit. De
+controle op de volledige gedecodeerde lengte begrenst die metadata afzonderlijk.
+
+Geldige manifestkopieën moeten gelijk zijn en de manifest-HMAC uit de kop halen.
+Ontbrekende onderdelen uit een leesbaar manifest blijven zichtbaar als beschadigd.
+Zonder één leesbaar manifest: alleen volledig geauthenticeerde, zelf-geframed
+records aanbieden, mét verplichte melding 'lijst mogelijk onvolledig'. Zonder
+manifest nooit gezond of volledig hersteld melden, ook niet bij bruikbare records.
+
+8. LEESVOLGORDE, MELDINGEN EN CONTROLE
+Eerst bounded framing/herstel van kop en bootstrap; daarna afleiden/ontgrendelen
+en kop-MAC; vervolgens afzonderlijke GCM-tags, duplicaat/pariteit en opnieuw de
+tags; daarna manifest, record-HMAC, gegevenshash en itemvalidatie.
+Bij geen geldige opbouw: Geen geldig Nito-bestand. Bij structureel gave kop maar
+foute MAC: Wachtwoord onjuist, mits de onjuiste-sleutelinterpretatie mogelijk is.
+Beschadigde sleutelmetadata kan die zekerheid verhinderen; dan geen stellige
+wachtwoordmelding. Een aanvaller kan publieke checksums herschrijven: dit is een
+onderscheid bij gewone schade, geen bewijs tegen zulke actieve manipulatie.
+Na geldige kop-MAC is blokschade onderscheidbaar van een fout wachtwoord.
+Truncatie, reparatie, gedeeltelijk resultaat en onvolledige lijst zijn aparte
+gestructureerde resultaatvelden, ook in het helperprotocol.
+Alle sleutelafhankelijke controlecodes worden op vaste lengte in constante tijd
+vergeleken (CRYPTO_memcmp of gelijkwaardig): kop-, manifest-, record- en pariteits-
+HMAC. GCM-tags worden door de AEAD-implementatie in constante tijd geverifieerd.
+Publieke lengtes en openbare SHA3-schadechecks vereisen die geheimhouding niet.
+Backup controleren toont formaatversie en de leesbare Nito-versie; aanmaakdatum
+en aantallen worden uitsluitend na ontgrendeling getoond. Dat geldt ook voor
+de back-uplijst; vóór ontgrendeling geen datum afleiden uit bestandsnaam/stat.
+
+9. BOOTSTRAP: EXACTE GEGEVENS VÓÓR DE OPENBARE RS-OMHULLING
+Bij wachtwoordmodus is bootstrap leeg. Bij vaultmodus: prefix van 64 bytes,
+gevolgd door 1..16 ontgrendelmethoden; maximaal 2097152 bytes totaal.
+    0..7      ASCII NITOACC5
+    8..9      bootstrapversie = 5
+   10..11     aantal methoden, 1..16
+   12..15     totale bootstraplengte
+   16..47     vault-ID, exact gelijk aan de publieke descriptor
+   48..63     gereserveerd
+Iedere methode: prefix van 168 bytes, daarna label, credential, publieke sleutel
+en FIDO-PRF-salt, precies in die volgorde en zonder vulling.
+    0..3      totale lengte van deze methode
+    4..5      methode: 1=wachtwoord, 2=FIDO2-PRF
+    6..7      vlaggen = 0
+    8..39     willekeurige methode-ID, 32 bytes
+   40..41     UTF-8-labellengte, 1..320 bytes en maximaal 80 Unicode-tekens
+   42..43     gereserveerd
+   44..47     credentiallengte
+   48..51     publieke-sleutellengte
+   52..55     FIDO-PRF-saltlengte
+   56..59     Argon2id-geheugen = 131072 KiB
+   60..63     passes = 3
+   64..67     lanes = 4
+   68..71     threads = 1
+   72..75     Argon2-versie = 0x13
+   76..107    onafhankelijke willekeurige wrapping-salt, 32 bytes
+  108..119    willekeurige wrapping-nonce, 12 bytes
+  120..151    AES-256-GCM-ciphertext van de 32-byte vaultsleutel
+  152..167    GCM-tag, 16 bytes
+Daarna exact de hierboven aangegeven variabele velden. Type 1 heeft alle drie
+FIDO-lengtes nul. Type 2 heeft credential 1..65536 bytes, publieke P-256 X||Y
+precies 64 bytes (X en Y ieder 32-byte big-endian coördinaten) en PRF-salt
+precies 32 bytes. Valideer het P-256-punt cryptografisch: op de juiste curve en
+niet het punt op oneindig. Alleen deze methodetypes/parameters
+zijn geldig; geen defaults uit het bestand, geen zwakkere variant of ander KDF.
+Controleer iedere lengte vóór lezen/alloceren. Geen dubbele methode-ID, geen
+casefold/NFC-gelijk label en geen dubbele FIDO-credential. Labels zijn canonieke
+UTF-8/NFC zonder controls, onzichtbare tekens of voor-/achterspaties.
+De methodelengte is exact 168 + label + credential + publieke sleutel + PRF-salt;
+de bootstraplengte is exact 64 + som(methodelengten), zonder resterende bytes.
+De grens van drie verschillende Argon2-afleidingen geldt voor de héle
+ontgrendelpoging, inclusief alle herstelde bootstrap-/kopkandidaten; geen
+vermenigvuldiging per beschadigde kandidaat. De gebruiker kiest één methode.
+
+Type 1: Argon2-invoer is het niet-genormaliseerde UTF-8-wachtwoord, bij nieuwe
+methoden minimaal 1 Unicode-scalar en maximaal 1024 UTF-8-bytes. Er geldt
+geen minimumlengte boven één teken; de gebruiker kiest het wachtwoord.
+Type 2: Argon2-invoer is HKDF-SHA-256(secret=32-byte FIDO-PRF-uitvoer,
+salt=FIDO-PRF-salt, info=ASCII 'Nito/v5/fido-input' || nulbyte || vault-ID ||
+methode-ID), uitvoer 32 bytes. Hiervoor geldt geen tekstwachtwoordvalidatie.
+Beide typen gebruiken daarna exact bovenstaande Argon2-parameters met de
+wrapping-salt. HKDF-SHA-256 van die 32-byte Argon2-uitvoer, met dezelfde
+wrapping-salt en info=ASCII 'Nito/v5/wrap' || nulbyte || vault-ID || methode-ID
+|| u16(methode), levert de 32-byte wrapping-sleutel.
+Wrapping-AAD = ASCII 'Nito/v5/wrapped-key' || nulbyte || vault-ID
+               || methodeprefixbytes 0..119 || alle variabele methodevelden.
+Na GCM-verificatie is het resultaat exact 32 bytes. Pas na verificatie van de
+buitenste descriptor-MAC en descriptor-GCM mag deze sleutel in de sessiecache.
+Een wachtwoordwijziging maakt alleen een nieuwe wrapping van dezelfde vaultsleutel;
+ongemodificeerde methoden bewaren hun bestaande byte-identieke wrapping.
+
+10. COMPATIBILITEIT VANAF DE EERSTE NITOENC5-RELEASE
+De schone lei geldt alleen voor de overgang naar versie 5. Vanaf die release
+blijft de versie-5-lezer bestaan, totdat de gebruiker uitdrukkelijk toestemming
+geeft hem te verwijderen. Geen automatische overstap naar een nieuwer formaat
+zonder volledige controle en bewaren van de vorige geldige bytes als .previous.
+De byte-indeling, constanten, KDF's, AAD, labels, RS-matrix, purposes en recordtypes
+zijn voor versie 5 bevroren. Nieuwe recordtypes/purposes vragen een NIEUWE
+formaatversie met een aparte lezer; er is geen impliciete uitbreidingsregel.
+Gereserveerde bytes blijven nul. Creator/Nito-versie mag natuurlijk per release
+verschillen binnen het vastgelegde creatorveld zonder het formaat te wijzigen.
+De familie-magic NITOENC5 en de u16 formaatversie op framebytes 8..9 blijven de
+vroege herkenning voor toekomstige formaten. Een versie-5-lezer die daar een
+hoger versienummer ziet, meldt dat een nieuwere Nito nodig is en wijzigt niets.
+Dat is geen leesroute of aparte herkenning voor oude NITOENC4-bestanden.
+
+Vastleggen in de broncode: nieuw hoofdstuk File format compatibility in AGENTS.md;
+FILE-FORMAT.txt naast de bouwinstructies als bron van waarheid; korte alinea in
+README.md; vaste waarden en static_asserts/tests bij de formaatcode; formaat-
+versies lezen/schrijven in RELEASE-ID.json. Per purpose minstens één vast binair
+testbestand met bekende inhoud, sleutel/wachtwoord, salt/nonces/bestands-ID, plus
+verwachte uitkomst en beschadigde variant. Alleen testbuilds kunnen vaste random-
+waarden injecteren. Test lezen én identiek schrijven op Linux, Windows en macOS.
+Registratie in de normale releasechecks naast import-security en file-processes.
+Wijzig nooit een vast testbestand om een test te laten slagen. Voor doelbewust
+nieuw formaat komen nieuwe fixtures; bestaande versie-5-fixtures blijven staan.
+

@@ -1,0 +1,552 @@
+{
+  "format": 1,
+  "runtime": {
+    "repo": "tree-sitter/tree-sitter",
+    "tag": "v0.27.1",
+    "commit": "10eb5ac119eec9cb4267a8e035066473983f5f3a",
+    "published_at": "2026-10-08T17:43:54Z",
+    "archive_url": "https://codeload.github.com/tree-sitter/tree-sitter/tar.gz/refs/tags/v0.27.1",
+    "archive_sha256": "982cd3d4d9eb7be18c243240a622423fd2e4ecb4bec2cd98832c2f3fa1f0f333",
+    "name": "runtime",
+    "licenses": [
+      "licenses/runtime-LICENSE"
+    ],
+    "upstream_digest": null,
+    "abi_latest": 15,
+    "abi_minimum": 13,
+    "version": "0.27.1"
+  },
+  "components": [
+    {
+      "repo": "tree-sitter/tree-sitter",
+      "tag": "v0.27.1",
+      "commit": "10eb5ac119eec9cb4267a8e035066473983f5f3a",
+      "published_at": "2026-10-08T17:43:54Z",
+      "archive_url": "https://codeload.github.com/tree-sitter/tree-sitter/tar.gz/refs/tags/v0.27.1",
+      "archive_sha256": "982cd3d4d9eb7be18c243240a622423fd2e4ecb4bec2cd98832c2f3fa1f0f333",
+      "name": "runtime",
+      "licenses": [
+        "licenses/runtime-LICENSE"
+      ],
+      "upstream_digest": null,
+      "abi_latest": 15,
+      "abi_minimum": 13,
+      "version": "0.27.1"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-html",
+      "tag": "v0.23.2",
+      "commit": "5a5ca8551a179998360b4a4ca2c0f366a35acc03",
+      "published_at": "2024-11-11T05:56:15Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-html/releases/download/v0.23.2/tree-sitter-html.tar.xz",
+      "archive_sha256": "81c1cb452d7dd06946df11bec7056d4404cec0f6072c1927e66da048750ae10e",
+      "name": "html",
+      "licenses": [
+        "licenses/html-LICENSE"
+      ],
+      "upstream_digest": null,
+      "version": "0.23.2"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-css",
+      "tag": "v0.25.0",
+      "commit": "dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f",
+      "published_at": "2025-09-28T11:35:28Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-css/releases/download/v0.25.0/tree-sitter-css.tar.gz",
+      "archive_sha256": "6e34c5a7f7a829a2f2077b782653bf3233db91b71f78f297797ec4ad20a0a494",
+      "name": "css",
+      "licenses": [
+        "licenses/css-LICENSE"
+      ],
+      "upstream_digest": "sha256:6e34c5a7f7a829a2f2077b782653bf3233db91b71f78f297797ec4ad20a0a494",
+      "version": "0.25.0"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-javascript",
+      "tag": "v0.25.0",
+      "commit": "44c892e0be055ac465d5eeddae6d3e194424e7de",
+      "published_at": "2025-09-01T07:12:00Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-javascript/releases/download/v0.25.0/tree-sitter-javascript.tar.gz",
+      "archive_sha256": "3385229430f686c6ff6e756168d7e05a01da4c45acb7708239edc9fa9ee41514",
+      "name": "javascript",
+      "licenses": [
+        "licenses/javascript-LICENSE"
+      ],
+      "upstream_digest": "sha256:3385229430f686c6ff6e756168d7e05a01da4c45acb7708239edc9fa9ee41514",
+      "version": "0.25.0"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-typescript",
+      "tag": "v0.23.2",
+      "commit": "f975a621f4e7f532fe322e13c4f79495e0a7b2e7",
+      "published_at": "2024-11-11T02:34:12Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-typescript/releases/download/v0.23.2/tree-sitter-typescript.tar.xz",
+      "archive_sha256": "2d324af0616a692cc6fcaea35442a816decb2ef0d05242953cb1feb15a5dc72d",
+      "name": "typescript",
+      "licenses": [
+        "licenses/typescript-LICENSE"
+      ],
+      "upstream_digest": null,
+      "version": "0.23.2"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-php",
+      "tag": "v0.25.1",
+      "commit": "58d5643086ae60e93a3746cca648363ee97c8761",
+      "published_at": "2026-10-06T16:47:06Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-php/releases/download/v0.25.1/tree-sitter-php.tar.gz",
+      "archive_sha256": "27857429849698a958824e6e5899cb2871f978f57e0523c7015ec454d5fbd5a7",
+      "name": "php",
+      "licenses": [
+        "licenses/php-LICENSE"
+      ],
+      "upstream_digest": "sha256:27857429849698a958824e6e5899cb2871f978f57e0523c7015ec454d5fbd5a7",
+      "version": "0.25.1"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-c",
+      "tag": "v0.24.2",
+      "commit": "b780e47fc780ddc8da13afa35a3f4ed5c157823d",
+      "published_at": "2026-04-22T08:04:13Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-c/releases/download/v0.24.2/tree-sitter-c.tar.gz",
+      "archive_sha256": "f3a2cdfbca39c79f60baf2ef62b42084c609782c76485de457ba36ff65d51baf",
+      "name": "c",
+      "licenses": [
+        "licenses/c-LICENSE"
+      ],
+      "upstream_digest": "sha256:f3a2cdfbca39c79f60baf2ef62b42084c609782c76485de457ba36ff65d51baf",
+      "version": "0.24.2"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-cpp",
+      "tag": "v0.23.4",
+      "commit": "f41e1a044c8a84ea9fa8577fdd2eab92ec96de02",
+      "published_at": "2024-11-11T06:58:06Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-cpp/releases/download/v0.23.4/tree-sitter-cpp.tar.xz",
+      "archive_sha256": "4333032439bef29e71c4d7a8d3acb0c4a498dc9d767980419859ed6fbeeeef29",
+      "name": "cpp",
+      "licenses": [
+        "licenses/cpp-LICENSE"
+      ],
+      "upstream_digest": null,
+      "version": "0.23.4"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-python",
+      "tag": "v0.25.0",
+      "commit": "293fdc02038ee2bf0e2e206711b69c90ac0d413f",
+      "published_at": "2025-09-11T06:46:18Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-python/releases/download/v0.25.0/tree-sitter-python.tar.gz",
+      "archive_sha256": "7bce887eb2f33e94bf74a69645cf5138d4096720e54fd3269a6124c06b93c584",
+      "name": "python",
+      "licenses": [
+        "licenses/python-LICENSE"
+      ],
+      "upstream_digest": "sha256:7bce887eb2f33e94bf74a69645cf5138d4096720e54fd3269a6124c06b93c584",
+      "version": "0.25.0"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-rust",
+      "tag": "v0.24.2",
+      "commit": "77a3747266f4d621d0757825e6b11edcbf991ca5",
+      "published_at": "2026-03-27T21:06:33Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-rust/releases/download/v0.24.2/tree-sitter-rust.tar.gz",
+      "archive_sha256": "953d7a7122cc004d3ad516ae193dde408e633c2da59356ba67e713f3e52d73fc",
+      "name": "rust",
+      "licenses": [
+        "licenses/rust-LICENSE"
+      ],
+      "upstream_digest": "sha256:953d7a7122cc004d3ad516ae193dde408e633c2da59356ba67e713f3e52d73fc",
+      "version": "0.24.2"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-go",
+      "tag": "v0.25.0",
+      "commit": "1547678a9da59885853f5f5cc8a99cc203fa2e2c",
+      "published_at": "2025-08-29T06:18:35Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-go/releases/download/v0.25.0/tree-sitter-go.tar.gz",
+      "archive_sha256": "ac412018d59f7cd5bb72fbde557e9ebf9fdfac12c5853f2bb03669f980a953bb",
+      "name": "go",
+      "licenses": [
+        "licenses/go-LICENSE"
+      ],
+      "upstream_digest": "sha256:ac412018d59f7cd5bb72fbde557e9ebf9fdfac12c5853f2bb03669f980a953bb",
+      "version": "0.25.0"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-java",
+      "tag": "v0.23.5",
+      "commit": "94703d5a6bed02b98e438d7cad1136c01a60ba2c",
+      "published_at": "2024-12-21T18:22:33Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-java/releases/download/v0.23.5/tree-sitter-java.tar.xz",
+      "archive_sha256": "ed766e1045be236e50a7f99295996f6705d7506628b79af80d1fd5efb63c86a7",
+      "name": "java",
+      "licenses": [
+        "licenses/java-LICENSE"
+      ],
+      "upstream_digest": null,
+      "version": "0.23.5"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-c-sharp",
+      "tag": "v0.23.5",
+      "commit": "cac6d5fb595f5811a076336682d5d595ac1c9e85",
+      "published_at": "2026-04-14T16:12:49Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-c-sharp/releases/download/v0.23.5/tree-sitter-c-sharp.tar.gz",
+      "archive_sha256": "d7e9db699ad8ebd234cb6922d285efe128a408db3737d4fa0bab6c668e0fc5e6",
+      "name": "c-sharp",
+      "licenses": [
+        "licenses/c-sharp-LICENSE"
+      ],
+      "upstream_digest": "sha256:d7e9db699ad8ebd234cb6922d285efe128a408db3737d4fa0bab6c668e0fc5e6",
+      "version": "0.23.5"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-ruby",
+      "tag": "v0.23.1",
+      "commit": "71bd32fb7607035768799732addba884a37a6210",
+      "published_at": "2024-11-11T04:49:49Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-ruby/releases/download/v0.23.1/tree-sitter-ruby.tar.xz",
+      "archive_sha256": "bf2ac68d0311f5e3b0859ef0748aafce5cfeb20b60c4b70b24707128abc12e00",
+      "name": "ruby",
+      "licenses": [
+        "licenses/ruby-LICENSE"
+      ],
+      "upstream_digest": null,
+      "version": "0.23.1"
+    },
+    {
+      "repo": "tree-sitter/tree-sitter-bash",
+      "tag": "v0.25.1",
+      "commit": "a06c2e4415e9bc0346c6b86d401879ffb44058f7",
+      "published_at": "2025-12-02T17:00:27Z",
+      "archive_url": "https://github.com/tree-sitter/tree-sitter-bash/releases/download/v0.25.1/tree-sitter-bash.tar.gz",
+      "archive_sha256": "bd0d72814c6512de190439ce6562635c69ce27fa8bc59eaf381d44263579df36",
+      "name": "bash",
+      "licenses": [
+        "licenses/bash-LICENSE"
+      ],
+      "upstream_digest": "sha256:bd0d72814c6512de190439ce6562635c69ce27fa8bc59eaf381d44263579df36",
+      "version": "0.25.1"
+    },
+    {
+      "repo": "tree-sitter-grammars/tree-sitter-kotlin",
+      "tag": "v1.1.0",
+      "commit": "77dd60ea0a9003ce062c9728a513ffe1aaff8c82",
+      "published_at": "2025-01-09T19:00:15Z",
+      "archive_url": "https://github.com/tree-sitter-grammars/tree-sitter-kotlin/releases/download/v1.1.0/tree-sitter-kotlin.tar.xz",
+      "archive_sha256": "60f60c06a00f022b74251b98a89e42f5f575d34ae63c60c74667813714543671",
+      "name": "kotlin",
+      "licenses": [
+        "licenses/kotlin-LICENSE"
+      ],
+      "upstream_digest": null,
+      "version": "1.1.0"
+    },
+    {
+      "repo": "tree-sitter-grammars/tree-sitter-yaml",
+      "tag": "v0.7.2",
+      "commit": "7708026449bed86239b1cd5bce6e3c34dbca6415",
+      "published_at": "2025-10-07T14:45:26Z",
+      "archive_url": "https://github.com/tree-sitter-grammars/tree-sitter-yaml/releases/download/v0.7.2/tree-sitter-yaml.tar.gz",
+      "archive_sha256": "2707d9ff0556ee6c36a77299b4c08e5b2dcbd0d35f0b9688bb2ac8e276025f72",
+      "name": "yaml",
+      "licenses": [
+        "licenses/yaml-LICENSE"
+      ],
+      "upstream_digest": "sha256:2707d9ff0556ee6c36a77299b4c08e5b2dcbd0d35f0b9688bb2ac8e276025f72",
+      "version": "0.7.2"
+    }
+  ],
+  "grammars": [
+    {
+      "name": "html",
+      "component": "html",
+      "abi": 14,
+      "symbol": "tree_sitter_html",
+      "sources": [
+        "grammars/html/src/parser.c",
+        "grammars/html/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/html/src"
+      ]
+    },
+    {
+      "name": "css",
+      "component": "css",
+      "abi": 15,
+      "symbol": "tree_sitter_css",
+      "sources": [
+        "grammars/css/src/parser.c",
+        "grammars/css/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/css/src"
+      ]
+    },
+    {
+      "name": "javascript",
+      "component": "javascript",
+      "abi": 15,
+      "symbol": "tree_sitter_javascript",
+      "sources": [
+        "grammars/javascript/src/parser.c",
+        "grammars/javascript/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/javascript/src"
+      ]
+    },
+    {
+      "name": "typescript",
+      "component": "typescript",
+      "abi": 14,
+      "symbol": "tree_sitter_typescript",
+      "sources": [
+        "grammars/typescript/typescript/src/parser.c",
+        "grammars/typescript/typescript/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/typescript/typescript/src"
+      ]
+    },
+    {
+      "name": "tsx",
+      "component": "typescript",
+      "abi": 14,
+      "symbol": "tree_sitter_tsx",
+      "sources": [
+        "grammars/typescript/tsx/src/parser.c",
+        "grammars/typescript/tsx/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/typescript/tsx/src"
+      ]
+    },
+    {
+      "name": "php",
+      "component": "php",
+      "abi": 15,
+      "symbol": "tree_sitter_php",
+      "sources": [
+        "grammars/php/php/src/parser.c",
+        "grammars/php/php/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/php/php/src"
+      ]
+    },
+    {
+      "name": "php_only",
+      "component": "php",
+      "abi": 15,
+      "symbol": "tree_sitter_php_only",
+      "sources": [
+        "grammars/php/php_only/src/parser.c",
+        "grammars/php/php_only/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/php/php_only/src"
+      ]
+    },
+    {
+      "name": "c",
+      "component": "c",
+      "abi": 15,
+      "symbol": "tree_sitter_c",
+      "sources": [
+        "grammars/c/src/parser.c"
+      ],
+      "include_dirs": [
+        "grammars/c/src"
+      ]
+    },
+    {
+      "name": "cpp",
+      "component": "cpp",
+      "abi": 14,
+      "symbol": "tree_sitter_cpp",
+      "sources": [
+        "grammars/cpp/src/parser.c",
+        "grammars/cpp/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/cpp/src"
+      ]
+    },
+    {
+      "name": "python",
+      "component": "python",
+      "abi": 15,
+      "symbol": "tree_sitter_python",
+      "sources": [
+        "grammars/python/src/parser.c",
+        "grammars/python/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/python/src"
+      ]
+    },
+    {
+      "name": "rust",
+      "component": "rust",
+      "abi": 15,
+      "symbol": "tree_sitter_rust",
+      "sources": [
+        "grammars/rust/src/parser.c",
+        "grammars/rust/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/rust/src"
+      ]
+    },
+    {
+      "name": "go",
+      "component": "go",
+      "abi": 15,
+      "symbol": "tree_sitter_go",
+      "sources": [
+        "grammars/go/src/parser.c"
+      ],
+      "include_dirs": [
+        "grammars/go/src"
+      ]
+    },
+    {
+      "name": "java",
+      "component": "java",
+      "abi": 14,
+      "symbol": "tree_sitter_java",
+      "sources": [
+        "grammars/java/src/parser.c"
+      ],
+      "include_dirs": [
+        "grammars/java/src"
+      ]
+    },
+    {
+      "name": "c_sharp",
+      "component": "c-sharp",
+      "abi": 15,
+      "symbol": "tree_sitter_c_sharp",
+      "sources": [
+        "grammars/c-sharp/src/parser.c",
+        "grammars/c-sharp/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/c-sharp/src"
+      ]
+    },
+    {
+      "name": "ruby",
+      "component": "ruby",
+      "abi": 14,
+      "symbol": "tree_sitter_ruby",
+      "sources": [
+        "grammars/ruby/src/parser.c",
+        "grammars/ruby/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/ruby/src"
+      ]
+    },
+    {
+      "name": "bash",
+      "component": "bash",
+      "abi": 15,
+      "symbol": "tree_sitter_bash",
+      "sources": [
+        "grammars/bash/src/parser.c",
+        "grammars/bash/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/bash/src"
+      ]
+    },
+    {
+      "name": "kotlin",
+      "component": "kotlin",
+      "abi": 14,
+      "symbol": "tree_sitter_kotlin",
+      "sources": [
+        "grammars/kotlin/src/parser.c",
+        "grammars/kotlin/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/kotlin/src"
+      ]
+    },
+    {
+      "name": "yaml",
+      "component": "yaml",
+      "abi": 14,
+      "symbol": "tree_sitter_yaml",
+      "sources": [
+        "grammars/yaml/src/parser.c",
+        "grammars/yaml/src/scanner.c"
+      ],
+      "include_dirs": [
+        "grammars/yaml/src"
+      ]
+    }
+  ],
+  "sources": [
+    "runtime/lib/src/lib.c",
+    "grammars/html/src/parser.c",
+    "grammars/html/src/scanner.c",
+    "grammars/css/src/parser.c",
+    "grammars/css/src/scanner.c",
+    "grammars/javascript/src/parser.c",
+    "grammars/javascript/src/scanner.c",
+    "grammars/typescript/typescript/src/parser.c",
+    "grammars/typescript/typescript/src/scanner.c",
+    "grammars/typescript/tsx/src/parser.c",
+    "grammars/typescript/tsx/src/scanner.c",
+    "grammars/php/php/src/parser.c",
+    "grammars/php/php/src/scanner.c",
+    "grammars/php/php_only/src/parser.c",
+    "grammars/php/php_only/src/scanner.c",
+    "grammars/c/src/parser.c",
+    "grammars/cpp/src/parser.c",
+    "grammars/cpp/src/scanner.c",
+    "grammars/python/src/parser.c",
+    "grammars/python/src/scanner.c",
+    "grammars/rust/src/parser.c",
+    "grammars/rust/src/scanner.c",
+    "grammars/go/src/parser.c",
+    "grammars/java/src/parser.c",
+    "grammars/c-sharp/src/parser.c",
+    "grammars/c-sharp/src/scanner.c",
+    "grammars/ruby/src/parser.c",
+    "grammars/ruby/src/scanner.c",
+    "grammars/bash/src/parser.c",
+    "grammars/bash/src/scanner.c",
+    "grammars/kotlin/src/parser.c",
+    "grammars/kotlin/src/scanner.c",
+    "grammars/yaml/src/parser.c",
+    "grammars/yaml/src/scanner.c"
+  ],
+  "include_dirs": [
+    "runtime/lib/include",
+    "runtime/lib/src",
+    "grammars/html/src",
+    "grammars/css/src",
+    "grammars/javascript/src",
+    "grammars/typescript/typescript/src",
+    "grammars/typescript/tsx/src",
+    "grammars/php/php/src",
+    "grammars/php/php_only/src",
+    "grammars/c/src",
+    "grammars/cpp/src",
+    "grammars/python/src",
+    "grammars/rust/src",
+    "grammars/go/src",
+    "grammars/java/src",
+    "grammars/c-sharp/src",
+    "grammars/ruby/src",
+    "grammars/bash/src",
+    "grammars/kotlin/src",
+    "grammars/yaml/src"
+  ]
+}

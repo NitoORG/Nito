@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "patches": [
+    {
+      "package": "ml-dsa",
+      "version": "0.0.4",
+      "path": "third_party/openpgp/patches/ml-dsa",
+      "advisory": "RUSTSEC-2025-0144",
+      "aliases": [
+        "CVE-2026-22705",
+        "GHSA-hcp2-x6j4-29j7"
+      ],
+      "advisory_url": "https://rustsec.org/advisories/RUSTSEC-2025-0144.html",
+      "upstream_pull_request": "https://github.com/RustCrypto/signatures/pull/1144",
+      "upstream_commit": "035d9eef98486ecd00a8bf418c7817eb14dd6558",
+      "upstream_patch": "third_party/openpgp/patches/ml-dsa-035d9eef-upstream.patch",
+      "upstream_patch_sha256": "5e8f752a2cbeebaa8c0a59237b2c3afc6c4d3de9adf25e303c16be0bd4ee0818",
+      "backport_diff": "third_party/openpgp/patches/ml-dsa-rustsec-2025-0144.patch",
+      "backport_diff_sha256": "bff23241320a8769295d20470252cd29fefee992b53438a5842ef279b2537136",
+      "base_path": "third_party/openpgp/vendor/ml-dsa-0.0.4",
+      "base_registry_checksum": "ac4a46643af2001eafebcc37031fc459eb72d45057aac5d7a15b00046a2ad6db",
+      "base_files": {
+        ".cargo-checksum.json": "3cf74e47217a504f3fa55de798e797f772b6584392bc8364f56b6b0bae878d40",
+        "CHANGELOG.md": "aa9b08782fbe93fc8877811d9793a337d3a6411642d1e8013da7d754c1a1bc42",
+        "Cargo.lock": "1b6e25fb2d23a6bfbab1427066b34123d680f07cf7042abf30c366128e9dff51",
+        "Cargo.toml": "ce1cfe5a07b84b72178a93e740abab9cc7d9fef21c0ba55d47aa69b892ff4b96",
+        "LICENSE-APACHE": "391a7404ef6f0ad2b21e5270dd0b95c69ed09dc03be45252442542c010c9a9f6",
+        "LICENSE-MIT": "e10bb3d7b6f509fbcbb01d2dbe3e75ca3e652a4f7a97a2fc52393562ac928ae6",
+        "README.md": "9884f6efa9a1c08618befad8cf68550f4b6e4a8722bd80cfec2b81fe2260416b",
+        "benches/ml_dsa.rs": "4ea061546b69177ab160ea4c7d8ee3291b5768c12bd98c6d353b858cd996c313",
+        "src/algebra.rs": "07ab1a9b29eeea6821cff8d8370d5ef3b3161c42a6cc12dae41dba770c52a4f0",
+        "src/crypto.rs": "be2d4cc087027deb8419fa6ae1076e3e8a13e411fb8531e85a62c8edf8cbae75",
+        "src/encode.rs": "8886501d30405bcc928d696fe6b22f89f7e9f6fe70e0c4b4837d7c9fbde5a639",
+        "src/hint.rs": "d7e38b3a4e854fc8568e0354a692f0388ee98cc79c4c5f53b920d93776d89653",
+        "src/lib.rs": "0052821c2441af8647f299aabe3406787faf55fced813671e371bc8deab7a1d9",
+        "src/module_lattice/algebra.rs": "507d0a7c63e531b620558c40730a104e8fd9026439046957199523ed27d9a403",
+        "src/module_lattice/encode.rs": "1799074a560e818d6fcd17f2e06db93f5fbf2f66fd024c6c29a7c1789f8316b1",
+        "src/module_lattice/mod.rs": "90d3f45c71f8c0d56afb6c13eaad0a926f668ad72ae946b64e2c7e0d10c0b8ad",
+        "src/module_lattice/util.rs": "101eb1e8408f8b5ffddfd630241a5f571b37daf18b0e6e268f5ce3833a8444af",
+        "src/ntt.rs": "671cd42314a4baa96a3fb1d1a7b818c3a1fa8b1b572bac8b1e2a295e957a74d6",
+        "src/param.rs": "99e0bc4a08e8b9f1f2daf82c75548e74e67229ba766ed53921871bdc0e1078a0",
+        "src/sampling.rs": "158aa4954cfa4f5a29b628b3f4ea95e5e5e320b15329f84b7d42048c7df90d2d",
+        "src/util.rs": "6b4d326e4bc97609a07deb9412f11dc44e6ceab44703e6bbe8a73439018ff48a",
+        "tests/README.md": "2d9719e40a994d570027a009526486418ea990a4e7d03e22555dfc705954c3ff",
+        "tests/examples/ML-DSA-44.priv": "dec658e06122bf4b1564b43105a7acfc5ba0f3256df793ee9983680735ae5ca6",
+        "tests/examples/ML-DSA-44.pub": "e8c997db43b377029f99957c26a9eb4ddf628bf88f95603b9f8a5cb56ffb57c0",
+        "tests/examples/ML-DSA-65.priv": "72607cbf06f5801e62be0d408cf1df54efffd8535ebd6960453ecb49ed43eb13",
+        "tests/examples/ML-DSA-65.pub": "2362f97f1a94de086f16877e903d859157c6726f5e60f8e4d7309b21cbff2bb0",
+        "tests/examples/ML-DSA-87.priv": "17b04c9de5c8911d4a7508da79b6885e4b9ad40f97313b316c0830962db70367",
+        "tests/examples/ML-DSA-87.pub": "503f443502bea293ca6b67d0e0668dd87d047273621aa74a7eed89804bcae6b5",
+        "tests/examples/README.md": "70486a2087e307b3cd6cf468beba5beb03113f5da6ba5561f8d9b635f41208e4",
+        "tests/pkcs8.rs": "24af73bbecf5d8155e0daa4e37db8774a6040714a1e0957e9b0c34c77587bef6",
+        "tests/proptests.rs": "3b7a08f251427f727195cc4e3e25207766f256882f08ed927266c5fee9b9ae9c"
+      },
+      "changes": {
+        ".cargo-checksum.json": {
+          "base_sha256": "3cf74e47217a504f3fa55de798e797f772b6584392bc8364f56b6b0bae878d40",
+          "patched_sha256": null
+        },
+        "src/algebra.rs": {
+          "base_sha256": "07ab1a9b29eeea6821cff8d8370d5ef3b3161c42a6cc12dae41dba770c52a4f0",
+          "patched_sha256": "e09cd0a1363197732c1ce5e7a688208ce95740271548a9b7903a91e06688da0d"
+        },
+        "src/lib.rs": {
+          "base_sha256": "0052821c2441af8647f299aabe3406787faf55fced813671e371bc8deab7a1d9",
+          "patched_sha256": "fa45147faa979bd00902b8434b15d7e42ae2f9599ab157b5155c9d63f4aee7ec"
+        },
+        "src/ntt.rs": {
+          "base_sha256": "671cd42314a4baa96a3fb1d1a7b818c3a1fa8b1b572bac8b1e2a295e957a74d6",
+          "patched_sha256": "6aeb1903078abb0e51809f489a5ddb185b71877266f7fdbd243025b293ae100b"
+        },
+        "tests/r112-vectors/ML-DSA-44.pub": {
+          "base_sha256": null,
+          "patched_sha256": "9f107644c1084526af3bc8098680b05499a2325a644e388fb4f970e058d19d46"
+        },
+        "tests/r112-vectors/ML-DSA-44.sig": {
+          "base_sha256": null,
+          "patched_sha256": "1f5b5df62b442e84a2b59d18c33281250f77e3b6dd5834b92a9f0cd70fa39da5"
+        },
+        "tests/r112-vectors/ML-DSA-65.pub": {
+          "base_sha256": null,
+          "patched_sha256": "d666806e11cee19a7c989f7445f90dd419cf4d2d51db8c0fdb4c0f0a542238c9"
+        },
+        "tests/r112-vectors/ML-DSA-65.sig": {
+          "base_sha256": null,
+          "patched_sha256": "8ec6c1423b62b750eed5b70cdf4f1b207d66172d0a5e24769bc5e3d947f757f8"
+        },
+        "tests/r112-vectors/ML-DSA-87.pub": {
+          "base_sha256": null,
+          "patched_sha256": "91dc389cfaa01470b7f66eee45a4ae9026d154817c754dfe22298b3fa241ffcd"
+        },
+        "tests/r112-vectors/ML-DSA-87.sig": {
+          "base_sha256": null,
+          "patched_sha256": "ba01ae97e1e003e19a820f4eaf584bd1a6be9ce40158f395cb564aa6670db187"
+        },
+        "tests/r112_vectors.rs": {
+          "base_sha256": null,
+          "patched_sha256": "5818247b168ed587d10e90195d8a2e2a7452b517a9521380ed355b3d037ba10d"
+        }
+      },
+      "status": "fixed_by_backport",
+      "version_scanner_status": "The retained 0.0.4 API version remains in the published affected range; use this source patch and its hashes to verify remediation, not the version alone.",
+      "application": [
+        "Applied the complete reviewed upstream commit with zero patch fuzz to the copied SDK crate.",
+        "Retained older public visibility in unchanged context. Removed newly introduced upstream explanatory comments to honor repository code-comment policy. Executable crypto changes are upstream code.",
+        "Added exhaustive all-field division/decomposition regression for ML-DSA-44, ML-DSA-65 and ML-DSA-87.",
+        "Added deterministic raw public-key/signature vectors produced using the unmodified SDK crate, independently verified with bundled OpenSSL 3.5.9.",
+        "Updated pre-existing cfg(test) code to borrow KeyPair fields so its zeroize-enabled Drop implementation can be tested.",
+        "Removed stale copied .cargo-checksum.json; this path dependency is pinned by application source hashes. The SDK original remains unchanged."
+      ],
+      "test_vectors": {
+        "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "message_utf8": "Nito RUSTSEC-2025-0144 regression",
+        "context_utf8": "r112",
+        "origin": "unmodified SDK ml-dsa 0.0.4 deterministic signatures; these are regression vectors, not NIST ACVP vectors"
+      },
+      "scope": "No key identity, wire format, public API, GUI, or SDK files changed."
+    },
+    {
+      "package": "pgp",
+      "version": "0.21.0",
+      "path": "third_party/openpgp/vendor/pgp-0.21.0",
+      "patch": "third_party/openpgp/NITO-MODERN-SECRET-MEMORY.patch",
+      "patch_sha256": "6bb1b4b9d3062557a49904e27f45c2ea66617fb03a77aa327421054fb4dbaab6",
+      "base_registry_checksum": "ae70f4d9325a391db30d115d6191a7bb67cec856aa0bba131290f0c4e09a532a",
+      "status": "local_memory_hardening",
+      "changes": {
+        "src/crypto/ml_dsa65_ed25519.rs": {
+          "base_sha256": "eb18dc97feed19bef2ed3afbcdbf3c63512a5ca28d81e22b0dba49cd7472efc9",
+          "patched_sha256": "03f6b75fbaa7643cd804db0ee3c43406613e8e4b25648ada34da6dbd571b8b23"
+        },
+        "src/crypto/ml_kem768_x25519.rs": {
+          "base_sha256": "f82ab98b29a398e18adde3d1f1426d9ed4c5605e0244d58e712de7b6d5fa8e2a",
+          "patched_sha256": "385408453efd33963e7cdc972587a60202efd9206fe236916a7218e1730990f9"
+        },
+        "src/crypto/x448.rs": {
+          "base_sha256": "d671c209b01e4a18c0b360f16a0e18c087f322b400a31727b27b8b6b87cda6f1",
+          "patched_sha256": "19cb2e0fcf648770e168fdeb34d4dce883156a8424e69e793e271d5fecef9590"
+        },
+        ".cargo-checksum.json": {
+          "base_sha256": "3c677d34e6a518ed8d38eff26acfa33a7512402713a21fde15b1878ec8b91553",
+          "patched_sha256": "6ce90f08fed85f06038d5c84222fbaa0d7e846a0fa7387dcaef261e8141cd1e8"
+        }
+      },
+      "scope": "Zeroize ML-DSA-65 seeds, ML-KEM-768 import buffers and X448 temporary secrets; borrow existing X448 secrets. No algorithm, key identity, public API or wire-format change."
+    }
+  ]
+}

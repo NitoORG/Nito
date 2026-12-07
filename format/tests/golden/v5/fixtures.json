@@ -1,0 +1,352 @@
+{
+  "format": 5,
+  "specification_sha256": "da35162ee02da9b744399c164730fab7cb59d10bce4cb3f9941a75efef1603bc",
+  "encoder": "tests/reference_format5.py",
+  "fixtures": [
+    {
+      "purpose": 1,
+      "mode": 1,
+      "creator": "Nito-golden-v5",
+      "created": 1794700800,
+      "password": "Nito-golden-password",
+      "secret_hex": "4e69746f2d676f6c64656e2d70617373776f7264",
+      "salt_hex": "e1d3671d094c758d4e8c006d5e7d5ee0930eff2e2e9bf729c6fa9905a77cd5ec",
+      "base_nonce_hex": "684fdc9db2cdd57b38656c6a",
+      "file_id_hex": "64f3b8ace6345de5d5815129e0d4550e85ef06c04839af9073f47007953308ed",
+      "descriptor_nonce_hex": "4086585d886e7382daa70e24",
+      "revision_hex": "db17ee0171650a3b264f59752cfbf9578a75602df8bd47a1ec3012ac9388e9a9",
+      "vault_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bootstrap_hex": "",
+      "entropy_hex": "e1d3671d094c758d4e8c006d5e7d5ee0930eff2e2e9bf729c6fa9905a77cd5ec684fdc9db2cdd57b38656c6a64f3b8ace6345de5d5815129e0d4550e85ef06c04839af9073f47007953308ed4086585d886e7382daa70e24",
+      "decoded_size": 1312761,
+      "blocks": 21,
+      "stripes": 2,
+      "records": [
+        {
+          "type": 1,
+          "id": "golden-1-0",
+          "name": "Golden record 1",
+          "file": "purpose-1-record-0.bin",
+          "sha3_256": "786fc119b412558df4358f5ef66e6ad83cd23144138cf6aba0318556e8b6a603",
+          "size": 1310720
+        },
+        {
+          "type": 2,
+          "id": "golden-2-1",
+          "name": "Golden record 2",
+          "file": "purpose-1-record-1.bin",
+          "sha3_256": "c1121de992bfec28fcbfc1e6b1ca450bc5e75ee363c0a4ff1eb00c6c0b528055",
+          "size": 208
+        },
+        {
+          "type": 8,
+          "id": "golden-8-2",
+          "name": "Golden record 3",
+          "file": "purpose-1-record-2.bin",
+          "sha3_256": "11518849d0f5d7d503e14e07f4b8ea095baa7b21249f7b7ff7943e4296cc9d37",
+          "size": 21
+        }
+      ],
+      "file": "purpose-1.nito",
+      "damaged_file": "purpose-1-damaged.nito",
+      "sha256": "5d543c383285510569206ffc61f07626c1189e24d69442d4c5453bffbd52f645",
+      "damaged_sha256": "b77741263e2d04d5b820c03c6e9180888b0ba59614143a4155fe98112c633a4f"
+    },
+    {
+      "purpose": 2,
+      "mode": 1,
+      "creator": "Nito-golden-v5",
+      "created": 1794700800,
+      "password": "Nito-golden-password",
+      "secret_hex": "4e69746f2d676f6c64656e2d70617373776f7264",
+      "salt_hex": "bb95a57585d2bd0709a0f6c9fb78cd4b0a33ee6b2bd7e11099f52bf98e107ea0",
+      "base_nonce_hex": "440deb61f2520139bc42421c",
+      "file_id_hex": "9f6042ae68116e0add1d26aab642c640ce1e29818cf569519fc828e3458213e7",
+      "descriptor_nonce_hex": "534f3160354425007a10cb70",
+      "revision_hex": "953718e0dba6caa34218f82df1399c6a9293b5a48ca9f56c5b7351158f271a82",
+      "vault_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bootstrap_hex": "",
+      "entropy_hex": "bb95a57585d2bd0709a0f6c9fb78cd4b0a33ee6b2bd7e11099f52bf98e107ea0440deb61f2520139bc42421c9f6042ae68116e0add1d26aab642c640ce1e29818cf569519fc828e3458213e7534f3160354425007a10cb70",
+      "decoded_size": 767,
+      "blocks": 1,
+      "stripes": 1,
+      "records": [
+        {
+          "type": 3,
+          "id": "golden-3-0",
+          "name": "Golden record 1",
+          "file": "purpose-2-record-0.bin",
+          "sha3_256": "7b1a217b328cac5317e46ae282466ad4d3b379ef0a9cb4346b2637df751dea52",
+          "size": 35
+        }
+      ],
+      "file": "purpose-2.nito",
+      "damaged_file": "purpose-2-damaged.nito",
+      "sha256": "49644f551ade3eb19e4012064187f54d61b192feaa632219d10ec1b2603b75c8",
+      "damaged_sha256": "8b78c1c73584791067589ef1a39659d8eeddb0d752f4336f089c8c78e22b7350"
+    },
+    {
+      "purpose": 3,
+      "mode": 1,
+      "creator": "Nito-golden-v5",
+      "created": 1794700800,
+      "password": "Nito-golden-password",
+      "secret_hex": "4e69746f2d676f6c64656e2d70617373776f7264",
+      "salt_hex": "f273abc2b6564ea70597c28c0782f7395b23fa7523f94994dff780bff75bd09b",
+      "base_nonce_hex": "ee70c4f6ee477d4c34d39fea",
+      "file_id_hex": "7e2847d5246ca3f10f730710320d533d5baf019b6bd05bfb0ca62237870d4371",
+      "descriptor_nonce_hex": "f643d174432b82af9ba5a4d6",
+      "revision_hex": "76bf4bba1987c9e72607f6535a743b3601e438f2d4c4b9fc6eba260eab97dc8d",
+      "vault_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bootstrap_hex": "",
+      "entropy_hex": "f273abc2b6564ea70597c28c0782f7395b23fa7523f94994dff780bff75bd09bee70c4f6ee477d4c34d39fea7e2847d5246ca3f10f730710320d533d5baf019b6bd05bfb0ca62237870d4371f643d174432b82af9ba5a4d6",
+      "decoded_size": 1318,
+      "blocks": 1,
+      "stripes": 1,
+      "records": [
+        {
+          "type": 4,
+          "id": "golden-4-0",
+          "name": "Golden record 1",
+          "file": "purpose-3-record-0.bin",
+          "sha3_256": "15d27f76b66115d55ac92ad9c1c4fab0273587e40ab38af2328dbdc2f1842bea",
+          "size": 23
+        },
+        {
+          "type": 4,
+          "id": "golden-4-1",
+          "name": "Golden record 2",
+          "file": "purpose-3-record-1.bin",
+          "sha3_256": "a266fb723ff48084eacc6ba0ecbfad73ba7554ea4090f6ea0bb1fa28972f604a",
+          "size": 23
+        }
+      ],
+      "file": "purpose-3.nito",
+      "damaged_file": "purpose-3-damaged.nito",
+      "sha256": "1aef1c2e7f1f4d6808926ef86f849d740f36d4d43f963c2e34851aa5e5cfdda8",
+      "damaged_sha256": "d3643a0356ad81cd1e1325a4ad647cbd9e3f1ddaf70e819af79595f74ef8948b"
+    },
+    {
+      "purpose": 4,
+      "mode": 1,
+      "creator": "Nito-golden-v5",
+      "created": 1794700800,
+      "password": "Nito-golden-password",
+      "secret_hex": "4e69746f2d676f6c64656e2d70617373776f7264",
+      "salt_hex": "2a39bcd4dad427b9246e52a8a1622309fdce4e5c332253401065cafb833020b5",
+      "base_nonce_hex": "1df8b5208bb9690a9af7c3b2",
+      "file_id_hex": "000589fde6fa099eff90203718a9c6df2e2f2812ae9d2e3770c0e8927861ab24",
+      "descriptor_nonce_hex": "ef499d05d2a8977d2d21fd54",
+      "revision_hex": "3da08a49caeea02e66dee306bb4ad4591f46f0c0f866a27bd72c27e68c1538bd",
+      "vault_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bootstrap_hex": "",
+      "entropy_hex": "2a39bcd4dad427b9246e52a8a1622309fdce4e5c332253401065cafb833020b51df8b5208bb9690a9af7c3b2000589fde6fa099eff90203718a9c6df2e2f2812ae9d2e3770c0e8927861ab24ef499d05d2a8977d2d21fd54",
+      "decoded_size": 768,
+      "blocks": 1,
+      "stripes": 1,
+      "records": [
+        {
+          "type": 11,
+          "id": "golden-11-0",
+          "name": "Golden record 1",
+          "file": "purpose-4-record-0.bin",
+          "sha3_256": "24da4e99bcd2dda47cacf53b75a3e46bf12862917e47c3e5f9b87a7db3c930be",
+          "size": 32
+        }
+      ],
+      "file": "purpose-4.nito",
+      "damaged_file": "purpose-4-damaged.nito",
+      "sha256": "2aed51e71885ce3efb071d2a0ea5fabefeccb855f03b2b4ff1b7abe93ebb9e85",
+      "damaged_sha256": "a53c8b3671e231841292e638474ece4cc8d9c28c014d869377d64873a25e1db0"
+    },
+    {
+      "purpose": 6,
+      "mode": 1,
+      "creator": "Nito-golden-v5",
+      "created": 1794700800,
+      "password": "Nito-golden-password",
+      "secret_hex": "4e69746f2d676f6c64656e2d70617373776f7264",
+      "salt_hex": "888956f6c3e5dd1409feacb9d2b251891c11f89749ac07d9defe9ab35ffa89d8",
+      "base_nonce_hex": "6add719c767a72e52caa00d3",
+      "file_id_hex": "02599b4e224ebf814f64f605058bbbc120c45046df5f0e0bd02e47782d649b7b",
+      "descriptor_nonce_hex": "2ad8949a09f64a236a501f9d",
+      "revision_hex": "25686e094daeaab7a535c3ed593f7912aef901a05a572a5a5a0f6e01d594baf5",
+      "vault_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bootstrap_hex": "",
+      "entropy_hex": "888956f6c3e5dd1409feacb9d2b251891c11f89749ac07d9defe9ab35ffa89d86add719c767a72e52caa00d302599b4e224ebf814f64f605058bbbc120c45046df5f0e0bd02e47782d649b7b2ad8949a09f64a236a501f9d",
+      "decoded_size": 768,
+      "blocks": 1,
+      "stripes": 1,
+      "records": [
+        {
+          "type": 11,
+          "id": "golden-11-0",
+          "name": "Golden record 1",
+          "file": "purpose-6-record-0.bin",
+          "sha3_256": "44d0e3322b2fbcce4fce771aedec56acf4c7e5bed45f4d3d303e486c4d88b31d",
+          "size": 32
+        }
+      ],
+      "file": "purpose-6.nito",
+      "damaged_file": "purpose-6-damaged.nito",
+      "sha256": "83098ab045b9f0c145ecc7136a1f08f5770ce95f55fae49d1c5c458146ca3f96",
+      "damaged_sha256": "36558b39f4ebb529600c66ad7fe646dad2c31aae54b2b79bc41753ee3944fa35"
+    },
+    {
+      "purpose": 7,
+      "mode": 1,
+      "creator": "Nito-golden-v5",
+      "created": 1794700800,
+      "password": "Nito-golden-password",
+      "secret_hex": "4e69746f2d676f6c64656e2d70617373776f7264",
+      "salt_hex": "4c64af5df383cce28585bd7917567a1e3b00d856062bf460b5ad3549d4b0167a",
+      "base_nonce_hex": "9504a7b3768c741b42818bfd",
+      "file_id_hex": "ca68a8160f336bd6c84c301f26509fbff3a90f30d3391f52f345cdcb33a94cc5",
+      "descriptor_nonce_hex": "f31af1d4de9d42b9feddcf76",
+      "revision_hex": "f7dc127a92e14802c8cff1b133f5be097ec4a079702a2055d8d267d747b41874",
+      "vault_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bootstrap_hex": "",
+      "entropy_hex": "4c64af5df383cce28585bd7917567a1e3b00d856062bf460b5ad3549d4b0167a9504a7b3768c741b42818bfdca68a8160f336bd6c84c301f26509fbff3a90f30d3391f52f345cdcb33a94cc5f31af1d4de9d42b9feddcf76",
+      "decoded_size": 768,
+      "blocks": 1,
+      "stripes": 1,
+      "records": [
+        {
+          "type": 11,
+          "id": "golden-11-0",
+          "name": "Golden record 1",
+          "file": "purpose-7-record-0.bin",
+          "sha3_256": "fcfb9f095616be180780d79f92425d429dc373e1e8e83ddcf04dd241486fa27a",
+          "size": 32
+        }
+      ],
+      "file": "purpose-7.nito",
+      "damaged_file": "purpose-7-damaged.nito",
+      "sha256": "7840944a5c4e752e077fc69a8d03a366c6686c47f721454e50f3ecb0e7443143",
+      "damaged_sha256": "64f69cb7f45c7c8a6662fb8149980308bf70ce9b7fccc3e21e5ec4666dc9fad4"
+    },
+    {
+      "purpose": 8,
+      "mode": 1,
+      "creator": "Nito-golden-v5",
+      "created": 1794700800,
+      "password": "Nito-golden-password",
+      "secret_hex": "4e69746f2d676f6c64656e2d70617373776f7264",
+      "salt_hex": "05ee92d10d2546e38646fefc61238deba6d907ffcd489853d260532e48a67e60",
+      "base_nonce_hex": "07446f483293b4828f5c0c7f",
+      "file_id_hex": "5b73944e49f1d0a7efa99391bc9c7849bc751e4e95da493f69873a491cc55083",
+      "descriptor_nonce_hex": "4ac310bbb7d42a56ddc9f67f",
+      "revision_hex": "45e0c11ea54d0586319ef4c473a069c192b0a5cf97f01c9189723b4b921acb7f",
+      "vault_id_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bootstrap_hex": "",
+      "entropy_hex": "05ee92d10d2546e38646fefc61238deba6d907ffcd489853d260532e48a67e6007446f483293b4828f5c0c7f5b73944e49f1d0a7efa99391bc9c7849bc751e4e95da493f69873a491cc550834ac310bbb7d42a56ddc9f67f",
+      "decoded_size": 1312,
+      "blocks": 1,
+      "stripes": 1,
+      "records": [
+        {
+          "type": 5,
+          "id": "golden-5-0",
+          "name": "Golden record 1",
+          "file": "purpose-8-record-0.bin",
+          "sha3_256": "83472dab73b1041315c9b9f58eca2a008f5b246b50d247b6e30285c82463a201",
+          "size": 25
+        },
+        {
+          "type": 6,
+          "id": "golden-6-1",
+          "name": "Golden record 2",
+          "file": "purpose-8-record-1.bin",
+          "sha3_256": "4bd0b7bf445605c822c68fffd5b0c6de61371cd34eef3549e1cc2939b408906d",
+          "size": 15
+        }
+      ],
+      "file": "purpose-8.nito",
+      "damaged_file": "purpose-8-damaged.nito",
+      "sha256": "9202e1ebc52c0a4e24d9012c646e8f2ca882e34450cc1856d19540cc4e68a569",
+      "damaged_sha256": "ba80931c2bebd1910f18a1314da3e44cee47572bb144d5d17b035917d825a551"
+    },
+    {
+      "purpose": 9,
+      "mode": 2,
+      "creator": "Nito-golden-v5",
+      "created": 1794700800,
+      "password": null,
+      "secret_hex": "333c3c447daf525589f03e7dbc11371a69048781ba8477634b0bc89800912eb7",
+      "salt_hex": "61310be8c070028851347138ccd5d9b0c8b9fc8613f1433a1b6f429a71e4161c",
+      "base_nonce_hex": "a3f3d2eead0d8105585db3d3",
+      "file_id_hex": "2c5c25132b0250e649362eabef01879e419b724200e8708c8d8790f5b001abdf",
+      "descriptor_nonce_hex": "3a14b4f301af7cb7fce1dec5",
+      "revision_hex": "d1826bbdfd7bf186e129b76102e9e837d0687c10bf983b892fc5de998beeb877",
+      "vault_id_hex": "46b5b65012616853b0085cc61c03f126ec3b5724cefc60330c6d98117f5f833e",
+      "bootstrap_hex": "4e49544f4143433500050001000000f746b5b65012616853b0085cc61c03f126ec3b5724cefc60330c6d98117f5f833e00000000000000000000000000000000000000b700010000a08f5f4048b391fdd3b3d0dd19d60b11f738616cf0c55b77ec815d58e20d1ba6000f00000000000000000000000000000002000000000003000000040000000100000013635b6dddf7148b6b3b2158c7a2a5054942a429a84c4a05fd183fbb8f4904209cd9073b7f60d75501dc151adda3540104544b455eaac61662c0d22cf17bf90d9d2785c5a760e4b46acf0de4f97045f6ddfe62201182857b971f4f95fc476f6c64656e2070617373776f7264",
+      "entropy_hex": "61310be8c070028851347138ccd5d9b0c8b9fc8613f1433a1b6f429a71e4161ca3f3d2eead0d8105585db3d32c5c25132b0250e649362eabef01879e419b724200e8708c8d8790f5b001abdf3a14b4f301af7cb7fce1dec5",
+      "decoded_size": 133186,
+      "blocks": 3,
+      "stripes": 1,
+      "records": [
+        {
+          "type": 1,
+          "id": "golden-1-0",
+          "name": "Golden record 1",
+          "file": "purpose-9-record-0.bin",
+          "sha3_256": "4c96368e8fd0b7d85ca0c96b5e9448f9a3fbd55f45e640d50491863b5fe5eabd",
+          "size": 131328
+        },
+        {
+          "type": 2,
+          "id": "golden-2-1",
+          "name": "Golden record 2",
+          "file": "purpose-9-record-1.bin",
+          "sha3_256": "19509cab8aaa5cc820c80e198eac48d6c3e9110ed8da8fdc95d84ec7019eec01",
+          "size": 21
+        },
+        {
+          "type": 9,
+          "id": "golden-9-2",
+          "name": "Golden record 3",
+          "file": "purpose-9-record-2.bin",
+          "sha3_256": "27dfd6301e0bb4face2abd79fc83124de96d4065946a674331373d2fc262bed0",
+          "size": 25
+        }
+      ],
+      "file": "purpose-9.nito",
+      "damaged_file": "purpose-9-damaged.nito",
+      "sha256": "6031256752dedaac7c7f392c5bd6679ccf5b6b1d6380055b79cd7973dd59cb47",
+      "damaged_sha256": "8b2fd9528db846cfe676d65053f73b31a4633a567463112923eaba0a7315a59a"
+    },
+    {
+      "purpose": 10,
+      "mode": 2,
+      "creator": "Nito-golden-v5",
+      "created": 1794700800,
+      "password": null,
+      "secret_hex": "af9b080e63163a50bdf68c7ae2df721be1127eed65cb0a8a2ebc9cd9faf39a17",
+      "salt_hex": "933b4c70aa38a4877df5200a493358ebb0f6fe8687a3ffe5d7c4b7cc0df180ed",
+      "base_nonce_hex": "e98d8b63aeaabe0a65c8a7ae",
+      "file_id_hex": "96330dbe1ce30363840e682c5bab6dbb602d41f10cab7ee72d89092a93d50bab",
+      "descriptor_nonce_hex": "19237269e66a22599aa688b7",
+      "revision_hex": "7417ac18b4169c20ba123fc5e058ca34acd984c17bbf768684128b5787f9a81e",
+      "vault_id_hex": "c87826d431e8c70e4b0d15a31c944c5ce8da2847852739a2ad872cf325e0e260",
+      "bootstrap_hex": "4e49544f4143433500050001000000f7c87826d431e8c70e4b0d15a31c944c5ce8da2847852739a2ad872cf325e0e26000000000000000000000000000000000000000b70001000007acc54c937cdb37518e06dd25c010aa5416c97af59f4e3e93d17815c4584830000f00000000000000000000000000000002000000000003000000040000000100000013cf85c26229d604dc62b61291419736d8c6ed02fca0b34464c5e0af145bdebde17ea52a60fbb4f7c48ed78908de595f4b17af22cb2ba01ce312224a318ee9247eb3a147626fd300c72d2da22945b572195c4dbaf8255d7354606b64e0476f6c64656e2070617373776f7264",
+      "entropy_hex": "933b4c70aa38a4877df5200a493358ebb0f6fe8687a3ffe5d7c4b7cc0df180ede98d8b63aeaabe0a65c8a7ae96330dbe1ce30363840e682c5bab6dbb602d41f10cab7ee72d89092a93d50bab19237269e66a22599aa688b7",
+      "decoded_size": 768,
+      "blocks": 1,
+      "stripes": 1,
+      "records": [
+        {
+          "type": 10,
+          "id": "golden-10-0",
+          "name": "Golden record 1",
+          "file": "purpose-10-record-0.bin",
+          "sha3_256": "60c0cc4b80ad6f38752f06f9ec138fd49a52cf07700613f38caaaf2ba0a2b32e",
+          "size": 32
+        }
+      ],
+      "file": "purpose-10.nito",
+      "damaged_file": "purpose-10-damaged.nito",
+      "sha256": "e47f187b76548cfcb3c558899f49c2fc3ec083a9a49e0df9e500056e2776c0fe",
+      "damaged_sha256": "2d12da05a29f9d4a04034492155121a9ef03d1f40cfc4f4d02d42f8f372d7012"
+    }
+  ]
+}

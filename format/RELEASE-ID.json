@@ -1,0 +1,47 @@
+{
+  "file_format": {
+    "written_version": 5,
+    "retained_read_versions": [
+      5
+    ],
+    "specification": "FILE-FORMAT.txt",
+    "frozen_fixtures": "tests/golden/v5",
+    "legacy_readers": false,
+    "local_and_backup_maximum_logical_bytes": 524288000,
+    "local_and_backup_maximum_decoded_bytes": 655360000,
+    "local_and_backup_maximum_input_bytes": 2147483648,
+    "other_purpose_maximum_logical_bytes": 16777216,
+    "other_purpose_maximum_decoded_bytes": 67108864,
+    "other_purpose_maximum_input_bytes": 201326592,
+    "block_bytes": 65536,
+    "ciphertext_copies": 2,
+    "root_copies": 3,
+    "manifest_copies": 3,
+    "stripe_data_symbols": 20,
+    "stripe_parity_fraction": "ceil(0.4 * data_symbols)",
+    "password_minimum_unicode_scalars": 12,
+    "password_maximum_utf8_bytes": 1024,
+    "rollback_anchor": false,
+    "password_change_rotates_master_key": false,
+    "specification_sha256": "3000390100d7c1c7fd583f37657aa30009fe6ecb3d129bf79d31217f0d025838",
+    "fixture_generation_specification_sha256": "da35162ee02da9b744399c164730fab7cb59d10bce4cb3f9941a75efef1603bc",
+    "fixture_sha256_manifest": "0abd4a85626576c759dd50a49ddb9b062650f66f1feea1ca019d34b33358cd4e",
+    "specification_changes_since_fixture_generation": {
+      "fixture_generation_sha256": "da35162ee02da9b744399c164730fab7cb59d10bce4cb3f9941a75efef1603bc",
+      "documented_intermediate_sha256": "281cc6fcb98f821d07ff3256664d4d1619088b41a6ea9d25ae3c38635c052b32",
+      "current_sha256": "3000390100d7c1c7fd583f37657aa30009fe6ecb3d129bf79d31217f0d025838",
+      "changes_before_first_release": [
+        "Unicode 17 Default_Ignorable_Code_Point validation was specified and enforced; this tightened accepted application text.",
+        "LocalData Type9 Application bodies gained explicit empty-store:certificates/gpg presence-marker conventions; this clarified/added application body semantics.",
+        "r450, by the owner's decision: record type 12 (script, one script) was added for purpose 1 (backup). No other type, purpose, layout, KDF, AAD, label or RS value changed; the frozen fixtures hold no type 12 and are unchanged."
+      ],
+      "r596_editorial_only": "Six section headings use a colon instead of a dash. No byte, limit, label or rule changed. Previous sha256 0469ee9c270dcead6203c621204853231b3a6e4f768a4fd5fcb093e2d21f441e.",
+      "wire_layout_kdf_aad_labels_rs_types_purposes_changed": true,
+      "record_type_12_added_sha256_before": "748ff8402beb3ea72776bf82a91518947a4602fa375251d340c49eb7d7bd3e43",
+      "not_only_editorial": true,
+      "intermediate_reproduction": "Removing only the seven-line empty-store paragraph immediately before section7 from current FILE-FORMAT.txt reproduces the documented intermediate hash.",
+      "initial_full_specification_copy_available": false,
+      "fixtures_modified": false
+    }
+  }
+}

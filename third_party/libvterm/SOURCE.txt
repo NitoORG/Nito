@@ -1,0 +1,6 @@
+libvterm 0.3.3
+https://www.leonerd.org.uk/code/libvterm/
+Archive SHA256: 09156f43dd2128bd347cbeebe50d9a571d32c64e0cf18d211197946aff7226e0
+Compiled into Nito Terminal; no system libvterm package is required.
+The Windows visibility compatibility patch is documented in windows-visibility.patch.
+License: MIT (see LICENSE). The complete upstream source archive is included.

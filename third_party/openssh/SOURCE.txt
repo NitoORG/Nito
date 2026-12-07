@@ -1,0 +1,5 @@
+OpenSSH 10.6p2 portable cryptographic components for Nito
+https://www.openssh.org/
+Archive SHA256: 9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b
+Unmodified upstream selected source files; no external SSH executable.
+The complete upstream source archive and original licenses are included.
