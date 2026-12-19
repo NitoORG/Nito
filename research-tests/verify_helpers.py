@@ -1,4 +1,5 @@
 import argparse
+import ast
 import difflib
 import hashlib
 import os
@@ -52,7 +53,13 @@ def read_helpers(folder):
     expected = sorted(path.name for path in (HELPERS / 'src').glob('server_*_remote.py'))
     sums = {}
     problems = []
-    for line in (folder / 'SHA256SUMS').read_bytes().decode('ascii', 'replace').splitlines():
+    manifest = folder / 'SHA256SUMS'
+    if manifest.is_symlink() or not manifest.is_file() or not 0 < manifest.stat().st_size <= 64 * 1024:
+        return {}, {}, ['Missing or invalid SHA256SUMS']
+    entries = {path.name for path in folder.glob('server_*_remote.py')}
+    for name in sorted(entries - set(expected)):
+        problems.append('Unexpected helper: ' + name)
+    for line in manifest.read_bytes().decode('ascii', 'replace').splitlines():
         digest, separator, name = line.partition('  ')
         if not separator or not re.fullmatch(r'[0-9a-f]{64}', digest) or name in sums:
             problems.append('SHA256SUMS has an invalid line: ' + line[:80])
@@ -63,8 +70,11 @@ def read_helpers(folder):
     helpers = {}
     for name in expected:
         path = folder / name
-        if not path.is_file():
+        if path.is_symlink() or not path.is_file():
             problems.append('Missing: ' + name)
+            continue
+        if not 0 < path.stat().st_size <= 144 * 1024:
+            problems.append('Invalid helper size: ' + name)
             continue
         data = path.read_bytes()
         if hashlib.sha256(data).hexdigest() != sums.get(name):
@@ -79,7 +89,9 @@ def compare(helpers):
         published = (HELPERS / 'src' / name).read_text(encoding='utf-8')
         try:
             shipped = strip_python(data.decode('utf-8'))
-        except (UnicodeDecodeError, SyntaxError, tokenize.TokenError) as error:
+            if shipped == published and ast.dump(ast.parse(data)) != ast.dump(ast.parse(published)):
+                raise ValueError('The Python syntax trees differ')
+        except (ValueError, SyntaxError, tokenize.TokenError, RecursionError) as error:
             differing.append(name)
             print('DIFFERENT  %s: %s' % (name, error))
             continue
@@ -103,6 +115,8 @@ def run_tests(helpers, base):
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
     result = subprocess.run([sys.executable, '-m', 'unittest', 'discover', '-s', 'tests', '-p', 'test_*.py'],
                             cwd=tree, env=env, capture_output=True, text=True, timeout=3600)
+    if result.returncode:
+        print(result.stdout + result.stderr, file=sys.stderr)
     tail = (result.stdout + result.stderr).strip().splitlines()[-3:]
     print('Published tests against the helpers of this Nito: ' + ' | '.join(tail))
     return result.returncode == 0
@@ -121,15 +135,22 @@ def main():
         folder = args.folder
         if args.nito:
             version, folder = export(args.nito.resolve(strict=True), base)
-        helpers, sums, problems = read_helpers(folder.resolve(strict=True))
+        try:
+            helpers, sums, problems = read_helpers(folder.resolve(strict=True))
+        except OSError as error:
+            helpers, sums, problems = {}, {}, [str(error)]
         print(version)
         print('Published files: Nito ' + published_version())
+        if args.nito and version != 'Nito ' + published_version():
+            problems.append('Nito version does not match the published release')
         for name in sorted(sums):
             print(sums[name] + '  ' + name)
         for problem in problems:
             print('PROBLEM    ' + problem)
         differing = compare(helpers)
-        tests = 'skipped' if args.skip_tests else ('passed' if run_tests(helpers, base) else 'FAILED')
+        tests = 'skipped'
+        if not args.skip_tests and not problems and not differing:
+            tests = 'passed' if run_tests(helpers, base) else 'FAILED'
         ok = not problems and not differing and tests != 'FAILED'
         print('NITO-HELPERS version="%s" helpers=%d same=%d tests=%s result=%s'
               % (version, len(helpers), len(helpers) - len(differing), tests, 'OK' if ok else 'FAILED'))

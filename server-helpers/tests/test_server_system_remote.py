@@ -3,12 +3,14 @@ import os
 import stat
 import fcntl
 import pathlib
+import shutil
 import shlex
 import hashlib
 import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -16,6 +18,11 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location('server_system_remote', ROOT / 'src/server_system_remote.py')
 REMOTE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(REMOTE)
+SERVICES = types.ModuleType('server_services_remote')
+SERVICES.__name__ = 'nito_system'
+exec(compile((ROOT / 'src/server_system_remote.py').read_text(), str(ROOT / 'src/server_system_remote.py'), 'exec'), SERVICES.__dict__)
+SERVICES.__name__ = 'server_services_remote'
+exec(compile((ROOT / 'src/server_services_remote.py').read_text(), str(ROOT / 'src/server_services_remote.py'), 'exec'), SERVICES.__dict__)
 
 APT = ('Reading package lists...\nBuilding dependency tree...\nThe following packages will be upgraded:\n  bash openssl\n'
        'Inst openssl [3.0.2-0ubuntu1.15] (3.0.2-0ubuntu1.16 Ubuntu:22.04/jammy-security [amd64])\n'
@@ -35,7 +42,7 @@ UNIT_FILES = ('cron.service enabled enabled\nnginx.service disabled enabled\nssh
               'getty@.service enabled enabled\nrsync.service disabled enabled\n')
 
 class Server:
-    def __init__(self, folder, tools, port=22, client='198.51.100.7'):
+    def __init__(self, folder, tools, port=22, client='198.51.100.7', module=REMOTE):
         self.root = pathlib.Path(folder)
         self.calls, self.answers = [], {}
         (self.root / 'bin').mkdir()
@@ -43,7 +50,7 @@ class Server:
             (self.root / 'bin' / tool).write_text('')
         for name in ('etc', 'var/log', 'var/lib', 'usr/lib', 'run'):
             (self.root / name).mkdir(parents=True, exist_ok=True)
-        self.system = REMOTE.System({'uid': 1000, 'user': 'admin1', 'port': port, 'client': client}, root=str(self.root), run=self.run,
+        self.system = module.System({'uid': 1000, 'user': 'admin1', 'port': port, 'client': client}, root=str(self.root), run=self.run,
                                     trusted=lambda path: path, programs=(str(self.root / 'bin'),), owner=os.getuid())
 
     def answer(self, words, output='', code=0, error=''):
@@ -62,13 +69,13 @@ class Server:
                                                                                  'list-unit', 'list-timers', 'systemctl show ', '-s ', 'check-update', 'list ruleset', ' -S', '--get-target', '--get-policies', '--get-zones'))]
 
 class SystemTests(unittest.TestCase):
-    def server(self, tools, port=22, client='198.51.100.7'):
+    def server(self, tools, port=22, client='198.51.100.7', module=REMOTE):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        return Server(folder.name, tools, port, client)
+        return Server(folder.name, tools, port, client, module)
 
     def refused(self, call, code):
-        with self.assertRaises(REMOTE.Error) as caught:
+        with self.assertRaises((REMOTE.Error, SERVICES.Error)) as caught:
             call()
         self.assertEqual(caught.exception.code, code)
         return caught.exception
@@ -186,6 +193,16 @@ class SystemTests(unittest.TestCase):
         kernel.answer('rpm -q --qf %{INSTALLTIME}', '1700000000 ' + os.uname().release + '\n')
         self.assertFalse(kernel.system.updates_state()['reboot'])
 
+    def test_image_packages(self):
+        server = self.server(['zypper', 'dnf', 'transactional-update'])
+        (server.root / 'etc/os-release').write_text('ID=opensuse-microos\nID_LIKE="suse opensuse"\n')
+        self.assertIsNone(server.system.firewall_package())
+        self.assertEqual(server.system.manager()[0], 'zypper')
+        self.assertTrue(server.system.job_commands(*server.system.manager())['install'][0].endswith('transactional-update'))
+        (server.root / 'run/ostree-booted').touch()
+        self.refused(server.system.manager, 'unsupported')
+        self.assertIsNone(server.system.firewall_package())
+
     def test_install_is_tested_first_and_runs_as_a_job(self):
         server = self.server(['apt-get', 'sh'])
         server.answer('apt-get -s', APT)
@@ -201,8 +218,8 @@ class SystemTests(unittest.TestCase):
         server.answer('apt-get --version', 'apt 2.6.1 (amd64)\n')
         server.system.handle({'op': 'apply', 'topic': 'updates', 'snapshot': state['snapshot'], 'action': {'kind': 'install'}})
         self.assertEqual(len(started), 1)
-        self.assertEqual(started[0][0][3:7], [str(server.root / 'bin/apt-get'), '-y', '-o', 'DPkg::Lock::Timeout=3600'])
-        self.assertEqual(server.system.job_commands('apt', 'apt-get')['check'], ['apt-get', '-o', 'DPkg::Lock::Timeout=3600', 'update'])
+        self.assertEqual(started[0][0][3:7], [str(server.root / 'bin/apt-get'), '-y', '-o', 'DPkg::Lock::Timeout=600'])
+        self.assertEqual(server.system.job_commands('apt', 'apt-get')['check'], ['apt-get', '-o', 'DPkg::Lock::Timeout=600', 'update'])
         server.system.manager_busy = lambda name: ''
         folder = server.root / 'run/nito-system'
         (folder / 'pid').write_text('$\n')
@@ -211,6 +228,9 @@ class SystemTests(unittest.TestCase):
         server.system.manager_busy = lambda name: 'dpkg (77)'
         job = server.system.updates_state()['job']
         self.assertEqual((job['running'], job['exit'], job['log']), (True, None, 'Unpacking php8.4-cli'))
+        old = time.time() - REMOTE.APT_WAIT_SECONDS - 1
+        os.utime(folder / 'kind', (old, old))
+        self.assertFalse(server.system.updates_state()['job']['running'])
         server.system.manager_busy = lambda name: ''
         self.assertEqual(server.system.waits('pacman', 'pacman'), False)
         self.assertEqual(server.system.job_commands('apk', 'apk')['install'], ['apk', '--wait', '3600', 'upgrade'])
@@ -259,7 +279,8 @@ class SystemTests(unittest.TestCase):
                 units.append(rest[3])
                 rest = [word for word in rest[4:] if not word.startswith('--setenv=')]
                 self.assertFalse(any('$' in word or '%' in word for word in rest), rest)
-                subprocess.Popen([word.replace('$$', '$') for word in rest], stdin=subprocess.DEVNULL, start_new_session=True)
+                process = subprocess.Popen([word.replace('$$', '$') for word in rest], stdin=subprocess.DEVNULL, start_new_session=True)
+                self.addCleanup(process.wait, timeout=5)
                 return 0, b'', b''
             if os.path.basename(arguments[0]) == 'systemctl' and arguments[1] == 'is-active':
                 return (0 if server.active else 3), b'', b''
@@ -642,6 +663,9 @@ class SystemTests(unittest.TestCase):
         self.assertEqual(server.system.handle({'op': 'inspect', 'topic': 'firewall'})['guard'], 60)
         self.assertTrue(marker.exists())
         server.system.session = 'another'
+        poll = {'op': 'inspect', 'topic': 'firewall', 'background': True}
+        self.assertEqual(server.system.handle(poll)['guard'], 60)
+        self.assertTrue(marker.exists())
         self.assertEqual(server.system.handle({'op': 'inspect', 'topic': 'firewall'})['guard'], 0)
         self.assertFalse(marker.exists())
         fake = folder / 'ufw-called'
@@ -660,6 +684,8 @@ class SystemTests(unittest.TestCase):
         self.assertFalse((folder / 'firewall-guard-undone').exists())
         (folder / 'firewall-guard-undone').write_text('1')
         self.assertTrue(server.system.firewall_state()['undone'])
+        self.assertTrue(server.system.handle(poll)['undone'])
+        self.assertTrue((folder / 'firewall-guard-undone').exists())
         self.assertTrue(server.system.handle({'op': 'inspect', 'topic': 'firewall'})['undone'])
         self.assertFalse(server.system.handle({'op': 'inspect', 'topic': 'firewall'})['undone'])
         server = ufw('DEFAULT_INPUT_POLICY="REJECT"\nDEFAULT_OUTPUT_POLICY="DROP"\n')
@@ -769,6 +795,10 @@ class SystemTests(unittest.TestCase):
     def swap_server(self, swaps='', system='ext4', fstab='UUID=1 / ext4 defaults 0 1\n'):
         server = self.server(['swapon', 'swapoff', 'mkswap', 'fallocate', 'dd', 'chattr'])
         (server.root / 'proc').mkdir()
+        free = types.SimpleNamespace(f_bavail=524288, f_frsize=4096, f_flag=0)
+        statvfs = mock.patch.object(REMOTE.os, 'statvfs', return_value=free)
+        statvfs.start()
+        self.addCleanup(statvfs.stop)
         (server.root / 'proc/meminfo').write_text('MemTotal:        2048000 kB\nSwapTotal: 0 kB\n')
         (server.root / 'proc/swaps').write_text('Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n' + swaps)
         (server.root / 'proc/mounts').write_text('proc /proc proc rw 0 0\n/dev/vda1 / %s rw 0 0\n' % system)
@@ -809,6 +839,28 @@ class SystemTests(unittest.TestCase):
         error = self.refused(lambda: server.system.handle({'op': 'apply', 'topic': 'swap', 'snapshot': state['snapshot'], 'action': {'kind': 'set', 'size': 0}}), 'refused')
         self.assertIn('Cannot allocate memory', error.detail)
         self.assertTrue(os.path.exists(path) and 'swapfile' in (server.root / 'etc/fstab').read_text())
+
+    def test_swap_on_openrc_puts_the_swap_service_in_the_boot_runlevel(self):
+        server = self.swap_server()
+        for tool in ('rc-service', 'rc-update'):
+            (server.root / 'bin' / tool).write_text('')
+        for folder in ('etc/init.d', 'run/openrc', 'etc/runlevels/boot'):
+            (server.root / folder).mkdir(parents=True)
+        (server.root / 'etc/init.d/swap').write_text('#!/sbin/openrc-run\n')
+        state = server.system.swap_state()
+        server.system.handle({'op': 'apply', 'topic': 'swap', 'snapshot': state['snapshot'], 'action': {'kind': 'set', 'size': 128}})
+        self.assertIn('rc-update add swap boot', server.calls)
+        self.assertIn('/swapfile none swap sw 0 0', (server.root / 'etc/fstab').read_text())
+        (server.root / 'etc/runlevels/boot/swap').symlink_to('/etc/init.d/swap')
+        (server.root / 'proc/swaps').write_text('Filename Type Size Used Priority\n/swapfile file 131068 0 -2\n')
+        server.calls.clear()
+        state = server.system.swap_state()
+        server.system.handle({'op': 'apply', 'topic': 'swap', 'snapshot': state['snapshot'], 'action': {'kind': 'set', 'size': 256}})
+        self.assertNotIn('rc-update add swap boot', server.calls)
+        plain = self.swap_server()
+        state = plain.system.swap_state()
+        plain.system.handle({'op': 'apply', 'topic': 'swap', 'snapshot': state['snapshot'], 'action': {'kind': 'set', 'size': 128}})
+        self.assertFalse(any(call.startswith('rc-update') for call in plain.calls))
 
     def test_swap_adopts_the_one_swap_file_the_server_already_has(self):
         server = self.swap_server('/swap.img file 4194300 0 -2\n', fstab='UUID=1 / ext4 defaults 0 1\n/swap.img none swap sw 0 0\n')
@@ -1321,6 +1373,53 @@ class SystemTests(unittest.TestCase):
         server.answer('nft list ruleset', 'table inet filter {\n}\n')
         self.assertEqual(server.system.firewall_state({'op': 'inspect', 'logs': True})['log'], '')
 
+    def test_turning_ufw_on_also_starts_it_at_boot(self):
+        def enabled(server):
+            server.answer('ufw status', 'Status: inactive\n')
+            server.answer('ufw show added', 'ufw allow 22/tcp\n')
+            state = server.system.firewall_state()
+            server.system.handle({'op': 'apply', 'topic': 'firewall', 'snapshot': state['snapshot'], 'action': {'kind': 'enable'}})
+            return server.changes()
+        arch = self.server(['ufw', 'systemctl'])
+        (arch.root / 'run/systemd/system').mkdir(parents=True)
+        arch.answer('systemctl is-enabled ufw.service', 'disabled\n', 1)
+        self.assertEqual(enabled(arch), ['ufw --force enable', 'systemctl is-enabled ufw.service', 'systemctl enable ufw.service'])
+        debian = self.server(['ufw', 'systemctl'])
+        (debian.root / 'run/systemd/system').mkdir(parents=True)
+        debian.answer('systemctl is-enabled ufw.service', 'enabled\n')
+        self.assertEqual(enabled(debian), ['ufw --force enable', 'systemctl is-enabled ufw.service'])
+        alpine = self.server(['ufw', 'rc-service', 'rc-update'])
+        for folder in ('etc/init.d', 'run/openrc', 'etc/runlevels/default'):
+            (alpine.root / folder).mkdir(parents=True)
+        (alpine.root / 'etc/init.d/ufw').write_text('#!/sbin/openrc-run\n')
+        self.assertEqual(enabled(alpine), ['ufw --force enable', 'rc-update add ufw default'])
+        (alpine.root / 'etc/runlevels/default/ufw').symlink_to('/etc/init.d/ufw')
+        alpine.calls.clear()
+        self.assertEqual(enabled(alpine), ['ufw --force enable'])
+        void = self.server(['ufw', 'sv'])
+        (void.root / 'etc/sv/ufw').mkdir(parents=True)
+        (void.root / 'etc/sv/ufw/run').write_text('#!/bin/sh\n')
+        (void.root / 'etc/sv/ufw/supervise').mkdir()
+        ready = (void.root / 'etc/sv/ufw/supervise/ok')
+        os.mkfifo(ready)
+        self.addCleanup(os.close, os.open(ready, os.O_RDONLY | os.O_NONBLOCK))
+        (void.root / 'var/service').mkdir(parents=True)
+        self.assertEqual(enabled(void), ['ufw --force enable'])
+        self.assertEqual(os.readlink(void.root / 'var/service/ufw'), str(void.root / 'etc/sv/ufw'))
+        plain = self.server(['ufw'])
+        self.assertEqual(enabled(plain), ['ufw --force enable'])
+        old = void.root / 'etc/sv/old/supervise'
+        old.mkdir(parents=True)
+        os.mkfifo(old / 'ok')
+        with mock.patch.object(time, 'sleep') as slept:
+            self.refused(lambda: REMOTE.System.runit_wait(str(old.parent)), 'timeout')
+        self.assertEqual(slept.call_count, 120)
+        reader = os.open(old / 'ok', os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, reader)
+        with mock.patch.object(time, 'sleep') as slept:
+            REMOTE.System.runit_wait(str(old.parent))
+        self.assertEqual(slept.call_count, 0)
+
     def test_a_server_without_a_firewall_offers_to_install_one(self):
         server = self.server(['iptables', 'apt-get', 'sh'])
         server.answer('iptables -S', '-P INPUT ACCEPT\n-P FORWARD ACCEPT\n-P OUTPUT ACCEPT\n')
@@ -1336,11 +1435,13 @@ class SystemTests(unittest.TestCase):
         request = {'op': 'apply', 'topic': 'firewall', 'snapshot': state['snapshot']}
         self.refused(lambda: server.system.handle(dict(request, action={'kind': 'enable'})), 'unsupported')
         after = server.system.handle(dict(request, action={'kind': 'install'}))
-        self.assertEqual(started[0][-6:], [str(server.root / 'bin/apt-get'), '-y', '-o', 'DPkg::Lock::Timeout=3600', 'install', 'ufw'])
+        self.assertEqual(started[0][-6:], [str(server.root / 'bin/apt-get'), '-y', '-o', 'DPkg::Lock::Timeout=600', 'install', 'ufw'])
         self.assertEqual((after['kind'], after['job']['kind'], after['job']['running']), ('none', 'package', True))
         self.refused(lambda: server.system.handle(dict(request, snapshot=after['snapshot'], action={'kind': 'install'})), 'refused')
         for tools, release, expected in ((['dnf'], 'ID=fedora\n', ['-y', 'install', 'firewalld']), (['zypper'], 'ID=opensuse-leap\nID_LIKE="suse opensuse"\n', ['--non-interactive', 'install', 'firewalld']),
-                                         (['pacman'], 'ID=arch\n', ['-S', '--noconfirm', '--needed', 'ufw']), (['apk'], 'ID=alpine\n', ['--wait', '3600', 'add', 'ufw'])):
+                                         (['pacman'], 'ID=arch\n', ['-S', '--noconfirm', '--needed', 'ufw']), (['apk'], 'ID=alpine\n', ['--wait', '3600', 'add', 'ufw']),
+                                         (['xbps-install'], 'ID=void\n', ['-S', '-y', 'ufw']),
+                                         (['emerge'], 'ID=gentoo\n', ['--ask=n', '--quiet-build=y', '--color=n', '--nospinner', 'net-firewall/ufw'])):
             other = self.server(tools + ['sh', 'firewall-offline-cmd'], port=2200)
             (other.root / 'etc/os-release').write_text(release)
             self.assertEqual(other.system.firewall_package()[2][1:], expected)
@@ -1381,8 +1482,20 @@ class SystemTests(unittest.TestCase):
         source = (ROOT / 'src/server_system_remote.py').read_text()
         self.assertIn('return asked', source)
 
+    def test_connection_services(self):
+        server = self.server(['systemctl'], module=SERVICES)
+        (server.root / 'run/systemd/system').mkdir(parents=True)
+        server.answer('systemctl list-units', 'dropbear.service loaded active running SSH\nsshd@node.service loaded active running SSH\n')
+        server.answer('systemctl list-unit-files', '')
+        state = server.system.services_state()
+        for name in ('dropbear.service', 'sshd@node.service'):
+            self.refused(lambda: server.system.services_apply({'kind': 'stop', 'name': name}, state), 'blocked')
+        self.assertEqual(server.changes(), [])
+
     def test_services_list_and_protected_units(self):
-        server = self.server(['systemctl'])
+        self.assertEqual(SERVICES.TOPICS, ('services',))
+        self.refused(lambda: self.server(['systemctl']).system.handle({'op': 'inspect', 'topic': 'services'}), 'unsupported')
+        server = self.server(['systemctl'], module=SERVICES)
         self.refused(server.system.services_state, 'unsupported')
         (server.root / 'run/systemd/system').mkdir(parents=True)
         server.answer('systemctl list-units', UNITS)
@@ -1427,6 +1540,94 @@ class SystemTests(unittest.TestCase):
         detail = server.system.services_state({'detail': 'cron.service'})['detail']
         self.assertEqual((detail['name'], detail['text'].splitlines()[1].strip()), ('cron.service', 'Active: active (running)'))
         self.assertIn('systemctl status --no-pager --lines=0 -- cron.service', server.calls)
+
+    def test_services_on_openrc(self):
+        server = self.server(['rc-service', 'rc-update'], module=SERVICES)
+        for folder in ('etc/init.d', 'run/openrc/started', 'run/openrc/failed', 'etc/runlevels/default', 'etc/runlevels/boot', 'etc/runlevels/sysinit'):
+            (server.root / folder).mkdir(parents=True)
+        scripts = {'sshd': '#!/sbin/openrc-run\ndescription="OpenBSD Secure Shell server"\nextra_started_commands="reload"\nreload() {\n\t:\n}\n',
+                   'nginx': '#!/sbin/openrc-run\ndescription="Nginx http and reverse proxy server"\nextra_started_commands="reload reopen upgrade"\nreload() {\n\t:\n}\n',
+                   'crond': '#!/sbin/openrc-run\n', 'chronyd': '#!/sbin/openrc-run\n', 'localmount': '#!/sbin/openrc-run\ndescription="Mounts disks"\n',
+                   'devfs': '#!/sbin/openrc-run\n', 'net.eth0': '#!/sbin/openrc-run\n', 'functions.sh': '# not a service\n', 'plain': '#!/bin/sh\n',
+                   'rsync': '#! /bin/sh\n### BEGIN INIT INFO\n# Provides: rsync\n# Short-Description: fast remote file copy program daemon\n### END INIT INFO\nreload)\n'}
+        for name, text in scripts.items():
+            (server.root / 'etc/init.d' / name).write_text(text)
+            (server.root / 'etc/init.d' / name).chmod(0o755)
+        (server.root / 'etc/init.d/notrun').write_text('#!/sbin/openrc-run\n')
+        for level, name in (('default', 'sshd'), ('default', 'crond'), ('default', 'nginx'), ('boot', 'localmount'), ('sysinit', 'devfs'), ('default', 'net.eth0')):
+            (server.root / 'etc/runlevels' / level / name).symlink_to('/etc/init.d/' + name)
+        for name in ('sshd', 'crond', 'localmount', 'devfs', 'net.eth0'):
+            (server.root / 'run/openrc/started' / name).symlink_to('/etc/init.d/' + name)
+        (server.root / 'run/openrc/failed/nginx').symlink_to('/etc/init.d/nginx')
+        state = server.system.services_state()
+        self.assertEqual(state['init'], 'openrc')
+        self.assertEqual([(item['name'], item['status'], item['startup'], item['protected'], item['reload']) for item in state['services']], [
+            ('nginx', 'failed', 'enabled', False, False), ('crond', 'running', 'enabled', False, False), ('devfs', 'running', 'enabled', True, False),
+            ('localmount', 'running', 'enabled', True, False), ('net.eth0', 'running', 'enabled', True, False), ('sshd', 'running', 'enabled', True, True),
+            ('chronyd', 'stopped', 'disabled', False, False), ('rsync', 'stopped', 'disabled', False, False)])
+        self.assertEqual(state['services'][-1]['description'], 'fast remote file copy program daemon')
+        self.assertEqual(state['services'][-3]['description'], 'OpenBSD Secure Shell server')
+        request = {'op': 'apply', 'topic': 'services'}
+        for kind, name in (('stop', 'sshd'), ('disable', 'sshd'), ('stop', 'localmount'), ('restart', 'devfs'), ('disable', 'net.eth0')):
+            self.refused(lambda: server.system.handle(dict(request, action={'kind': kind, 'name': name})), 'blocked')
+        self.refused(lambda: server.system.handle(dict(request, action={'kind': 'reload', 'name': 'crond'})), 'blocked')
+        self.refused(lambda: server.system.handle(dict(request, action={'kind': 'start', 'name': 'functions.sh'})), 'unsupported')
+        self.assertEqual(server.changes(), [])
+        for kind, name in (('restart', 'sshd'), ('reload', 'sshd'), ('start', 'chronyd'), ('enable', 'chronyd'), ('disable', 'crond'), ('stop', 'crond')):
+            server.system.handle(dict(request, action={'kind': kind, 'name': name}))
+        self.assertEqual(server.changes(), ['rc-service sshd restart', 'rc-service sshd reload', 'rc-service chronyd start', 'rc-update add chronyd default',
+                                            'rc-update del crond default', 'rc-service crond stop'])
+        server.answer('rc-service crond status', ' * status: started\n')
+        detail = server.system.services_state({'detail': 'crond'})['detail']
+        self.assertEqual(detail, {'name': 'crond', 'text': '* status: started\n\nRunlevels: default'})
+        self.assertNotIn('detail', server.system.services_state({'detail': 'missing'}))
+        bare = self.server(['rc-service', 'rc-update'], module=SERVICES)
+        (bare.root / 'etc/init.d').mkdir(parents=True)
+        self.refused(bare.system.services_state, 'unsupported')
+
+    def test_services_on_runit(self):
+        server = self.server(['sv'], module=SERVICES)
+        for name in ('sshd', 'cronie', 'nginx', 'dhcpcd'):
+            (server.root / 'etc/sv' / name / 'supervise').mkdir(parents=True)
+            (server.root / 'etc/sv' / name / 'run').write_text('#!/bin/sh\n')
+            ready = (server.root / 'etc/sv' / name / 'supervise/ok')
+            os.mkfifo(ready)
+            self.addCleanup(os.close, os.open(ready, os.O_RDONLY | os.O_NONBLOCK))
+        (server.root / 'etc/sv/empty').mkdir()
+        (server.root / 'var/service').mkdir(parents=True)
+        for name, stat in (('sshd', 'run'), ('cronie', 'run'), ('dhcpcd', 'down')):
+            (server.root / 'var/service' / name).symlink_to(server.root / 'etc/sv' / name)
+            (server.root / 'etc/sv' / name / 'supervise/stat').write_text(stat + '\n')
+        state = server.system.services_state()
+        self.assertEqual(state['init'], 'runit')
+        self.assertEqual([(item['name'], item['status'], item['startup'], item['protected'], item['reload']) for item in state['services']], [
+            ('cronie', 'running', 'enabled', False, False), ('sshd', 'running', 'enabled', True, False),
+            ('dhcpcd', 'stopped', 'enabled', True, False), ('nginx', 'stopped', 'disabled', False, False)])
+        request = {'op': 'apply', 'topic': 'services'}
+        self.refused(lambda: server.system.handle(dict(request, action={'kind': 'stop', 'name': 'sshd'})), 'blocked')
+        self.refused(lambda: server.system.handle(dict(request, action={'kind': 'start', 'name': 'dhcpcd'})), 'blocked')
+        self.refused(lambda: server.system.handle(dict(request, action={'kind': 'start', 'name': 'empty'})), 'unsupported')
+        self.assertEqual(server.changes(), [])
+        server.system.handle(dict(request, action={'kind': 'start', 'name': 'nginx'}))
+        self.assertEqual(os.readlink(server.root / 'var/service/nginx'), str(server.root / 'etc/sv/nginx'))
+        self.assertTrue((server.root / 'etc/sv/nginx/down').exists())
+        (server.root / 'etc/sv/nginx/supervise/stat').write_text('run\n')
+        self.assertEqual([(item['status'], item['startup']) for item in server.system.services_state()['services'] if item['name'] == 'nginx'], [('running', 'disabled')])
+        server.system.handle(dict(request, action={'kind': 'enable', 'name': 'nginx'}))
+        self.assertFalse((server.root / 'etc/sv/nginx/down').exists())
+        server.system.handle(dict(request, action={'kind': 'disable', 'name': 'cronie'}))
+        self.assertTrue((server.root / 'etc/sv/cronie/down').exists() and (server.root / 'var/service/cronie').is_symlink())
+        server.system.handle(dict(request, action={'kind': 'restart', 'name': 'sshd'}))
+        server.system.handle(dict(request, action={'kind': 'stop', 'name': 'cronie'}))
+        service = str(server.root / 'var/service')
+        self.assertEqual(server.changes(), ['sv -w 30 up %s/nginx' % service, 'sv -w 30 restart %s/sshd' % service, 'sv -w 30 down %s/cronie' % service])
+        server.answer('sv status %s/cronie' % service, 'down: cronie: 3s, normally up\n')
+        self.assertEqual(server.system.services_state({'detail': 'cronie'})['detail']['text'], 'down: cronie: 3s, normally up')
+        server.system.handle(dict(request, action={'kind': 'disable', 'name': 'nginx'}))
+        os.unlink(server.root / 'var/service/nginx')
+        os.unlink(server.root / 'etc/sv/nginx/supervise/stat')
+        server.system.handle(dict(request, action={'kind': 'enable', 'name': 'nginx'}))
+        self.assertTrue((server.root / 'var/service/nginx').is_symlink() and not (server.root / 'etc/sv/nginx/down').exists())
 
     def test_logs_are_detected_and_read_from_the_end(self):
         server = self.server(['journalctl'])
@@ -1490,7 +1691,7 @@ class SystemTests(unittest.TestCase):
         folder.mkdir(parents=True)
         (folder / 'comm').write_text(program + '\n')
         (folder / 'cmdline').write_bytes(b'\0'.join(word.encode() for word in words) + b'\0')
-        (folder / 'stat').write_text('%d (%s) S %d 1 1 0 -1 4194560\n' % (number, program, parent))
+        (folder / 'stat').write_text('%d (%s) S %d %s 12345\n' % (number, program, parent, ' '.join(['0'] * 17)))
 
     def held(self, server, number, name='var/lib/dpkg/lock-frontend', waiter=0):
         path = server.root / name
@@ -1510,21 +1711,26 @@ class SystemTests(unittest.TestCase):
         server.answer('apt-get --version', 'apt 3.0.3 (amd64)\n')
         started, asked = [], []
         server.system.spawn = lambda launch, environment: started.append((launch, environment))
-        server.system.ask = asked.append
+        server.system.ask = lambda pid: asked.append(pid) or True
         self.process(server, 700, 'unattended-upgr', ['/usr/bin/python3', '/usr/share/unattended-upgrades/unattended-upgrade-shutdown', '--wait-for-signal'])
         self.assertIsNone(server.system.holder('apt'))
         self.process(server, 151398, 'unattended-upgr', ['/usr/bin/python3', '/usr/bin/unattended-upgrade'])
+        (server.root / 'proc/151398/cgroup').write_text('0::/system.slice/apt-daily-upgrade.service\n')
         self.held(server, 151398, waiter=4000)
         self.assertEqual(server.system.lock_owner('var/lib/dpkg/lock-frontend'), 151398)
         self.assertEqual(server.system.holder('apt'), {'pid': 151398, 'program': 'unattended-upgrade', 'automatic': True})
         state = server.system.updates_state()
         server.system.handle({'op': 'apply', 'topic': 'updates', 'snapshot': state['snapshot'], 'action': {'kind': 'install'}})
-        self.assertEqual((len(started), asked, started[0][1]['NITO_WAIT_PID']), (1, [151398], '151398'))
+        self.assertEqual((len(started), asked, 'NITO_WAIT_PID' in started[0][1]), (1, [151398], False))
         folder = server.root / 'run/nito-system'
-        self.assertEqual(((folder / 'waiting').read_text(), (folder / 'asked').read_text()), ('151398 1 unattended-upgrade\n', '151398\n'))
+        self.assertEqual((folder / 'apt-yield').read_text(), '151398 12345\n')
+        self.assertFalse((folder / 'waiting').exists())
         (folder / 'pid').write_text('%d\n' % os.getpid())
         job = server.system.updates_state()['job']
-        self.assertEqual((job['running'], job['waiting']), (True, {'program': 'unattended-upgrade', 'pid': 151398, 'asked': True}))
+        self.assertTrue(job['running'])
+        self.assertNotIn('waiting', job)
+        (folder / 'apt-activity').write_text('{"phase":"run","program":"apt-get","generation":1}')
+        self.assertEqual(server.system.updates_state()['job']['activity']['pid'], 151398)
         server.system.updates_state()
         self.assertEqual(asked, [151398])
         for name in ('comm', 'cmdline', 'stat'):
@@ -1539,30 +1745,161 @@ class SystemTests(unittest.TestCase):
         self.held(server, 9002)
         self.assertNotIn('waiting', server.system.updates_state()['job'])
 
-    def test_the_firewall_package_waits_for_automatic_updates_and_looking_for_updates_does_not(self):
+    def test_firewall_and_updates_refresh_yield_silently(self):
         server = self.server(['apt-get', 'sh'])
         server.answer('apt-get -s', APT)
         server.answer('apt-get --version', 'apt 3.0.3 (amd64)\n')
         started, asked = [], []
         server.system.spawn = lambda launch, environment: started.append((launch, environment))
-        server.system.ask = asked.append
+        server.system.ask = lambda pid: asked.append(pid) or True
         self.process(server, 151398, 'unattended-upgr', ['/usr/bin/python3', '/usr/bin/unattended-upgrade', '-v'])
+        (server.root / 'proc/151398/cgroup').write_text('0::/system.slice/apt-daily-upgrade.service\n')
         self.held(server, 151398)
         state = server.system.handle({'op': 'inspect', 'topic': 'firewall'})
         self.assertEqual((state['kind'], state['installable']), ('none', 'ufw'))
+        self.assertEqual(asked, [])
         server.system.handle({'op': 'apply', 'topic': 'firewall', 'snapshot': state['snapshot'], 'action': {'kind': 'install'}})
-        self.assertEqual((asked, started[0][1]['NITO_WAIT_PID'], started[0][0][-2:]), ([151398], '151398', ['install', 'ufw']))
+        self.assertEqual((asked, 'NITO_WAIT_PID' in started[0][1], started[0][0][-2:]), ([151398], False, ['install', 'ufw']))
         server = self.server(['apt-get', 'sh'])
         server.answer('apt-get -s', APT)
         server.answer('apt-get --version', 'apt 3.0.3 (amd64)\n')
         started, asked = [], []
         server.system.spawn = lambda launch, environment: started.append((launch, environment))
-        server.system.ask = asked.append
+        server.system.ask = lambda pid: asked.append(pid) or True
         self.process(server, 151398, 'unattended-upgr', ['/usr/bin/python3', '/usr/bin/unattended-upgrade'])
         self.held(server, 151398)
+        (server.root / 'proc/151398/cgroup').write_text('0::/system.slice/apt-daily-upgrade.service\n')
         state = server.system.updates_state()
+        self.assertEqual(asked, [])
         server.system.handle({'op': 'apply', 'topic': 'updates', 'snapshot': state['snapshot'], 'action': {'kind': 'check'}})
-        self.assertEqual((asked, 'NITO_WAIT_PID' in started[0][1]), ([], False))
+        self.assertEqual((asked, 'NITO_WAIT_PID' in started[0][1]), ([151398], False))
+
+    @unittest.skipUnless(shutil.which('flock'), 'flock')
+    def test_periodic_lock_lifetime(self):
+        server = self.server(['apt-get', 'apt-config', 'flock', 'sh'])
+        (server.root / 'usr/lib/apt').mkdir()
+        (server.root / 'usr/lib/apt/apt.systemd.daily').touch()
+        state = server.root / 'var/lib/custom apt'
+        state.mkdir()
+        server.answer('apt-config shell', "StateDir='/var/lib/custom apt/'\n")
+        server.system.tools['flock'] = shutil.which('flock')
+        lock = state / 'daily_lock'
+        task = [sys.executable,'-c','import sys; print("entered",flush=True); sys.stdin.readline(); sys.exit(7)']
+        launch = server.system.apt_periodic_command(task)
+        (server.root / 'run/nito-system/kind').write_text('check\n')
+        with lock.open('a') as owner, tempfile.TemporaryFile() as output:
+            fcntl.flock(owner, fcntl.LOCK_EX)
+            p = subprocess.Popen(launch, stdin=subprocess.PIPE, stdout=output)
+            try:
+                time.sleep(0.1)
+                self.assertIsNone(p.poll())
+                self.assertEqual(os.fstat(output.fileno()).st_size, 0)
+                fcntl.flock(owner, fcntl.LOCK_UN)
+                deadline = time.monotonic() + 5
+                while not os.fstat(output.fileno()).st_size and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                output.seek(0)
+                self.assertEqual(output.read(), b'entered\n')
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                p.stdin.close()
+                self.assertEqual(p.wait(timeout=5), 7)
+                fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                if not p.stdin.closed: p.stdin.close()
+                if p.poll() is None: p.kill()
+                p.wait()
+        lock.unlink()
+        lock.symlink_to(server.root / 'unexpected')
+        with self.assertRaises(REMOTE.Error):
+            server.system.apt_periodic_command(task)
+        self.assertFalse((server.root / 'unexpected').exists())
+
+    def test_manual_unattended_and_shutdown_worker_are_never_signalled(self):
+        server = self.server(['apt-get','sh'])
+        pid = 12345
+        self.process(server,pid,'unattended-upgr',['/usr/bin/python3','/usr/bin/unattended-upgrade','-v'])
+        self.held(server,pid)
+        self.assertFalse(server.system.holder('apt')['automatic'])
+        proc = server.root / 'proc' / str(pid)
+        (proc/'cgroup').write_text('0::/system.slice/nito-system-abcd1234.service\n')
+        self.assertFalse(server.system.holder('apt')['automatic'])
+        (proc/'cgroup').write_text('0::/system.slice/apt-daily-upgrade.service\n')
+        self.assertTrue(server.system.holder('apt')['automatic'])
+        (proc/'cmdline').write_bytes(b'/usr/bin/python3\x00/usr/share/unattended-upgrades/unattended-upgrade-shutdown\x00')
+        self.assertFalse(server.system.holder('apt')['automatic'])
+
+    def test_custom_updater_identity_and_restart_hook_grace(self):
+        server = self.server(['apt-get', 'systemctl', 'sh'])
+        host = server.system
+        pid, client = 21107, 21991
+        self.process(server, pid, 'unattended-upgr', ['/usr/bin/python3', '/usr/bin/unattended-upgrade'])
+        self.process(server, client, 'systemctl', ['/usr/bin/systemctl', 'restart', 'example.service'])
+        (server.root / 'proc/21107/cgroup').write_text('0::/system.slice/fast-security-updates.service\n')
+        self.held(server, pid)
+        server.answer('systemctl show', '111\n')
+        self.assertFalse(host.holder('apt')['automatic'])
+        server.answer('systemctl show', '21107\n')
+        (server.root / 'proc/21107/cmdline').write_bytes(b'/usr/bin/python3\x00/usr/bin/unattended-upgrades\x00')
+        holder = host.holder('apt')
+        self.assertTrue(holder['automatic'])
+        with mock.patch.object(host, 'ask', return_value=True) as ask, mock.patch.object(host, 'restart_client', return_value=client), \
+             mock.patch.object(host, 'stop_restart_client', return_value=True) as stop, mock.patch.object(REMOTE.time, 'monotonic') as clock:
+            term, kill = REMOTE.signal.SIGTERM, REMOTE.signal.SIGKILL
+            for at, signals, countdown in ((10.25, [], (10,15)), (19.9, [], (1,6)), (20.25, [term], (None,5)),
+                                           (24.9, [term], (None,1)), (25.25, [term,kill], (None,None)), (30, [term,kill], (None,None))):
+                clock.return_value = at
+                activity = dict(holder)
+                self.assertTrue(host.make_room(activity))
+                self.assertEqual((activity.get('termIn'), activity.get('killIn')), countdown)
+                self.assertEqual([call.args[-1] for call in stop.call_args_list], signals)
+            ask.assert_called_once_with(pid)
+            self.assertEqual(activity['hookPid'], client)
+            self.assertEqual(activity['service'], 'fast-security-updates.service')
+
+    def test_restart_hook_ignores_dpkg_and_pid_reuse(self):
+        server = self.server(['apt-get', 'systemctl', 'sh'])
+        host = server.system
+        parent, client = 21107, 21991
+        self.process(server, parent, 'unattended-upgr', ['/usr/bin/python3', '/usr/bin/unattended-upgrade'])
+        self.process(server, client, 'dpkg', ['/usr/bin/dpkg', '--configure', '-a'], parent=parent)
+        tasks = server.root / 'proc' / str(parent) / 'task' / str(parent)
+        tasks.mkdir(parents=True)
+        (tasks / 'children').write_text(str(client))
+        self.assertEqual(host.restart_client(parent), 0)
+        db = server.root / 'var/lib/dpkg'; db.mkdir(parents=True, exist_ok=True)
+        inner = db / 'lock'; inner.touch()
+        locker = subprocess.Popen([sys.executable,'-c',"import fcntl,sys; f=open(sys.argv[1],'r+'); fcntl.lockf(f,fcntl.LOCK_EX); print('ready',flush=True); sys.stdin.readline()",str(inner)],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertEqual(locker.stdout.readline().strip(), 'ready')
+            with mock.patch.object(host,'periodic_upgrade',return_value=True), mock.patch.object(REMOTE.os,'pidfd_open',create=True,side_effect=lambda pid: os.open(os.devnull,os.O_RDONLY)), \
+                 mock.patch.object(REMOTE.signal,'pidfd_send_signal',create=True) as send:
+                with self.assertRaises(BlockingIOError):
+                    host.stop_restart_client(parent, client, 12345, REMOTE.signal.SIGKILL)
+                send.assert_not_called()
+        finally:
+            locker.stdin.close(); locker.wait(timeout=5); locker.stdout.close()
+        self.held(server, parent)
+        with mock.patch.object(host,'periodic_upgrade',return_value=True), mock.patch.object(REMOTE.os,'pidfd_open',create=True,side_effect=lambda pid: os.open(os.devnull,os.O_RDONLY)), \
+             mock.patch.object(host,'restart_client',return_value=client), mock.patch.object(REMOTE.signal,'pidfd_send_signal',create=True) as send:
+            self.assertFalse(host.stop_restart_client(parent, client, 99999, REMOTE.signal.SIGKILL))
+            send.assert_not_called()
+
+    def test_security_job_waits_for_manual_apt_and_keeps_its_job_state(self):
+        server = self.server(['apt-get', 'sh', 'unattended-upgrade'])
+        server.answer('apt-get --version', 'apt 3.0.3 (amd64)\n')
+        started = []
+        server.system.spawn = lambda launch, environment: started.append(environment)
+        self.process(server, 9001, 'apt-get', ['/usr/bin/apt-get', 'install', 'nano'])
+        self.held(server, 9001)
+        holder = server.system.holder('apt')
+        server.system.package_job('apt', 'security', ['/usr/bin/unattended-upgrade', '-v'], holder)
+        self.assertEqual(started[0]['NITO_WAIT_PID'], '9001')
+        with self.assertRaises(REMOTE.Error):
+            server.system.package_job('apt', 'package', ['/usr/bin/apt-get', 'install', 'ufw'])
+        self.assertEqual(len(started), 1)
+        self.assertEqual(server.system.job()['kind'], 'security')
 
     def test_a_package_manager_that_does_not_wait_itself_is_waited_for_by_the_job(self):
         server = self.server(['apt-get', 'sh'])
@@ -1570,7 +1907,7 @@ class SystemTests(unittest.TestCase):
         server.answer('apt-get --version', 'apt 1.8.2 (amd64)\n')
         started, asked = [], []
         server.system.spawn = lambda launch, environment: started.append((launch, environment))
-        server.system.ask = asked.append
+        server.system.ask = lambda pid: asked.append(pid) or True
         self.process(server, 4242, 'apt-get', ['/usr/bin/apt-get', 'install', 'nginx'])
         state = server.system.updates_state()
         server.system.handle({'op': 'apply', 'topic': 'updates', 'snapshot': state['snapshot'], 'action': {'kind': 'install'}})
@@ -1740,6 +2077,433 @@ class SystemTests(unittest.TestCase):
         self.assertNotIn('shell=True', source)
         for span, expected in (('22', (22, 22)), ('8000:8100', (8000, 8100)), ('1-65535', (1, 65535)), ('0', None), ('70000', None), ('9-8', None), ('22;id', None), (22, None)):
             self.assertEqual(REMOTE.port_range(span), expected)
+
+class AutomaticUpdates(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import base64
+        import types
+        import zlib
+        library = base64.b64encode(zlib.compress((ROOT / 'src/server_system_remote.py').read_bytes(), 9))
+        source = ("import base64,zlib\n_nito_entry=__name__\n__name__='nito_system'\n"
+                  "exec(compile(zlib.decompress(base64.b64decode(" + repr(library) + ")),'<nito-system>','exec'))\n"
+                  "__name__=_nito_entry\n" + (ROOT / 'src/server_updates_remote.py').read_text())
+        cls.module = types.ModuleType('test_updates')
+        cls.module.__nito_source__ = source
+        exec(compile(source, '<nito>', 'exec'), cls.module.__dict__)
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        server = self.server = Server(folder.name, ['apt-get', 'systemctl', 'unattended-upgrade'])
+        for name in ('etc/systemd/system', 'run/systemd/system'):
+            (server.root / name).mkdir(parents=True)
+        server.answer('apt-get -s', APT)
+        self.active = self.enabled = self.running = self.fail_once = False
+        self.operations = []
+
+        def run(args, data=None, timeout=20):
+            if os.path.basename(args[0]) != 'systemctl':
+                return server.run(args, data, timeout)
+            op = args[1]
+            self.operations.append(args[1:])
+            if op == 'is-active':
+                return (0 if self.active else 3), b'', b''
+            if op == 'is-enabled':
+                return (0 if self.enabled else 1), b'', b''
+            if op == 'show':
+                return 0, (b'activating' if self.running else b'inactive'), b''
+            if op == 'enable':
+                if self.fail_once:
+                    self.fail_once = False
+                    return 1, b'', b'not enabled'
+                self.enabled = True
+                self.active |= '--now' in args
+            if op == 'disable':
+                self.enabled = False
+                self.active &= '--now' not in args
+            if op == 'start':
+                self.active = True
+            if op == 'stop':
+                self.active = False
+            return 0, b'', b''
+
+        self.system = self.module.System({}, folder.name, run, lambda p: p, programs=(str(server.root / 'bin'),), owner=os.getuid())
+        self.system.manager_busy = lambda name: False
+        self.jobs, self.commands = [], []
+        self.system.start_job = lambda kind, args, *rest: self.jobs.append(kind)
+        self.system.execute_update = self.commands.append
+        self.settings = dict(self.module.DEFAULTS, kind='automatic', enabled=True)
+        self.timer = server.root / 'etc/systemd/system/nito-updates.timer'
+
+    def inspect(self):
+        return self.system.handle(dict(op='inspect', topic='updates'))
+
+    def apply(self, action, state=None):
+        return self.system.handle(dict(op='apply', topic='updates', action=action, snapshot=(state or self.inspect())['snapshot']))
+
+    def install(self):
+        return self.apply(dict(kind='install_automatic'))
+
+    def test_scoped_security(self):
+        root = self.server.root
+        (root/'etc/os-release').write_text('ID=debian\nVERSION_CODENAME=bookworm\n')
+        (root/'bin/unattended-upgrade').unlink()
+        state = self.install()
+        self.assertTrue(state['can_security'])
+        self.assertTrue(state['automatic']['can_security'])
+        self.apply(dict(kind='security'))
+        self.assertEqual(self.jobs, ['security'])
+        runner = root/self.module.SECURITY_RUNNER
+        self.assertEqual(runner.read_text(), self.module.source_code())
+        self.assertEqual(runner.stat().st_mode & 0o077, 0)
+        self.assertEqual(self.system.job_commands('apt', 'apt-get')['security'][-2:], [str(runner),'--security'])
+        self.apply(dict(self.settings, security=True))
+        lists = root/'var/lib/apt/lists'
+        lists.mkdir(parents=True)
+        prefix = 'deb.debian.org_debian-security_dists_bookworm-security_'
+        index = lists/(prefix+'main_binary-arm64_Packages.lz4')
+        index.touch()
+        (lists/(prefix+'InRelease')).touch()
+        details = 'Origin: Debian\nCodename: bookworm-security\nLabel: Debian-Security\nTrusted: yes\nFilename: ' + str(index)
+        for unsafe in ('', details.replace('yes','no'), details.replace('Debian-Security','Debian'), details.replace('bookworm','trixie')):
+            self.server.answer('apt-get indextargets',unsafe)
+            with self.assertRaises(self.module.Error):
+                self.system.automatic_run()
+            self.assertFalse(any('upgrade' in cmd for cmd in self.commands))
+        self.server.answer('apt-get indextargets',details)
+        with self.assertRaises(self.module.Error):
+            self.system.automatic_run()
+        self.server.answer('apt-get -s','Inst nginx [1.22.1-9+deb12u11] (1.22.1-9+deb12u12 Debian-Security:12/oldstable-security [arm64])\n')
+        self.system.automatic_run()
+        last = self.commands[-1]
+        self.assertEqual(last[-1], 'upgrade')
+        self.assertIn('--no-remove',last)
+        isolated = next(option.partition('=')[2] for option in last if option.startswith('Dir::State::lists='))
+        self.assertFalse(os.path.exists(isolated))
+        self.assertTrue(index.exists())
+        self.assertTrue(self.inspect()['automatic']['last']['ok'])
+        (root/'etc/os-release').write_text('ID=ubuntu\nVERSION_CODENAME=noble\n')
+        self.assertEqual(self.system.security_suite(), ('Ubuntu','Ubuntu','noble-security'))
+        with self.assertRaises(self.module.Error):
+            self.system.security_run()
+        (root/'etc/os-release').write_text('ID=unknown\n')
+        with self.assertRaises(self.module.Error):
+            self.system.security_run()
+
+    def test_release_routes(self):
+        root = self.server.root
+        check = self.module.ReleaseUpgrade(str(root),os.getuid())
+        binary = root/'usr/bin'
+        binary.mkdir(parents=True)
+        for name in ('apt-get','dpkg','apt-mark','dnf','do-release-upgrade','leapp','opensuse-migration-tool','zypper'):
+            (binary/name).touch(mode=0o755)
+        for distro,version,tool in [('ubuntu','24.04','do-release-upgrade'), ('fedora','43','dnf'), ('rhel','9.7','leapp'),
+                                    ('almalinux','8.10','leapp'), ('ol','9','leapp'), ('cloudlinux','8.10','leapp'),
+                                    ('opensuse-leap','15.6','opensuse-migration-tool'), ('sles','15.6','zypper')]:
+            (root/'etc/os-release').write_text('ID=' + distro + '\nVERSION_ID="' + version + '"\n')
+            result = check.plan()
+            self.assertEqual((result['kind'],result['tool']),('upgrade',tool))
+            self.assertRegex(result['stamp'],'^[0-9a-f]{64}$')
+        for distro,kind in [('arch','rolling'),('gentoo','rolling'),('opensuse-tumbleweed','rolling'),('raspbian','pi'),
+                            ('unknown','manual'),('rocky','manual')]:
+            (root/'etc/os-release').write_text('ID=' + distro + '\n')
+            self.assertEqual(check.plan()['kind'],kind)
+        (root/'etc/os-release').write_text('ID=debian\nVERSION_ID="12"\nVERSION_CODENAME=bookworm\n')
+        self.assertEqual(check.plan()['kind'],'sources')
+        (root/'proc/device-tree').mkdir(parents=True)
+        (root/'proc/device-tree/model').write_bytes(b'Raspberry Pi 5 Model B Rev 1.0\0')
+        self.assertEqual(self.inspect()['release'], {'kind':'pi'})
+        (root/'proc/device-tree/model').unlink()
+        (root/'etc/pve').mkdir()
+        self.assertEqual(check.plan()['kind'],'proxmox')
+
+    def test_release_start_messages(self):
+        check = self.module.ReleaseUpgrade(str(self.server.root),os.getuid())
+        module = self.module
+        for tool, code, text in (('do-release-upgrade',1,'No new release was found for this server.'),
+                                 ('dnf',100,'Install the available updates first.'),
+                                 ('dnf',1,'dnf could not check for updates. See the output above.')):
+            with mock.patch.object(module.subprocess,'call',return_value=code) as call, mock.patch.object(module.subprocess,'check_call') as started:
+                with self.assertRaises(RuntimeError) as raised:
+                    check.start(tool,'/usr/bin/'+tool,{'target':'44'},'s')
+                self.assertEqual(str(raised.exception),text)
+                started.assert_not_called()
+                self.assertIn('-c' if tool=='do-release-upgrade' else 'check-update',call.call_args[0][0])
+        with mock.patch.object(module.subprocess,'call',return_value=0), mock.patch.object(module.subprocess,'check_call') as started:
+            check.start('do-release-upgrade','/usr/bin/do-release-upgrade',{},'s')
+            started.assert_called_once_with(['/usr/bin/do-release-upgrade'])
+        with mock.patch.object(module.subprocess,'call',return_value=0), mock.patch.object(module.subprocess,'check_call') as started, \
+                mock.patch('builtins.input',return_value='no'):
+            check.start('dnf','/usr/bin/dnf',{'target':'44'},'s')
+            started.assert_called_once_with(['/usr/bin/dnf','system-upgrade','download','--releasever','44'])
+
+    def test_debian_release(self):
+        root = self.server.root
+        (root/'etc/os-release').write_text('ID=debian\nVERSION_ID="12"\nVERSION_CODENAME=bookworm\n')
+        binary = root/'usr/bin'
+        binary.mkdir(parents=True)
+        for name in ('apt-get','dpkg','apt-mark'):
+            (binary/name).touch(mode=0o755)
+        for folder in ('etc/apt/sources.list.d','var/tmp','var/backups'):
+            (root/folder).mkdir(parents=True)
+        check = self.module.ReleaseUpgrade(str(root),os.getuid())
+        src = root/'etc/apt/sources.list.d/debian.sources'
+        original = ('Types: deb\nURIs: https://deb.debian.org/debian\nSuites: bookworm bookworm-updates\nComponents: main\n\n'
+                    'Types: deb\nURIs: https://security.debian.org/debian-security\nSuites: bookworm-security\nComponents: main\n')
+        for change in (original.replace('deb.debian.org','invalid.example'), original+'\nTrusted: yes\n',
+                       original.replace('bookworm-updates','sid'), original.replace('bookworm-security','bookworm')):
+            src.write_text(change)
+            self.assertEqual(check.plan()['kind'],'sources')
+        src.write_text(original)
+        plan = check.plan()
+        self.assertEqual(plan['target'],'Debian 13 (Trixie)')
+        apt = check.program('apt-get')
+        preview = b'Inst base-files [12.4] (13.8 Debian:13/stable [arm64])\n'
+        with mock.patch.object(subprocess,'check_call') as calls, mock.patch.object(subprocess,'check_output') as output, \
+                mock.patch.object(subprocess,'call') as refresh, mock.patch('builtins.input') as prompt, mock.patch('builtins.print'):
+            output.side_effect = [b'',b'',b'',preview+b'Remv openssh-server [1]\n']
+            with self.assertRaises(RuntimeError):
+                check.debian(apt,plan['stamp'])
+            prompt.assert_not_called()
+            output.side_effect = [b'',b'',b'',preview]
+            prompt.return_value = 'NO'
+            with self.assertRaises(RuntimeError):
+                check.debian(apt,plan['stamp'])
+            self.assertEqual(src.read_text(), original)
+            self.assertFalse(list((root/'var/backups').iterdir()))
+            prompt.return_value = 'TRIXIE'
+            output.side_effect = [b'',b'',b'',preview,preview+b'Remv sudo\n']
+            with self.assertRaises(RuntimeError):
+                check.debian(apt,plan['stamp'])
+            self.assertEqual(src.read_text(),original)
+            self.assertEqual(refresh.call_count,1)
+            output.side_effect = [b'',b'',b'',preview,preview]
+            check.debian(apt,plan['stamp'])
+            self.assertEqual(src.read_text(),original.replace('bookworm','trixie'))
+            self.assertEqual([x[0][0][-1] for x in calls.call_args_list[-3:]], ['upgrade','dist-upgrade','--audit'])
+            self.assertEqual(check.plan()['kind'],'sources')
+
+    def test_install_is_explicit_and_never_arms_the_timer(self):
+        old = self.inspect()
+        self.assertFalse(old['automatic']['installed'])
+        self.assertEqual(old['automatic']['scheduler'], 'systemd')
+        for action in (self.settings, dict(kind='install_automatic', reboot=True)):
+            with self.assertRaises(self.module.Error):
+                self.apply(action)
+        self.assertFalse(self.timer.exists())
+        state = self.install()
+        self.assertTrue(state['automatic']['installed'])
+        self.assertFalse(state['automatic']['enabled'] or state['automatic']['active'])
+        self.assertFalse(self.enabled or self.active or self.commands or self.jobs)
+        self.assertFalse(any(row[0] == 'enable' for row in self.operations))
+        self.system.automatic_run()
+        self.assertFalse(self.commands)
+        with self.assertRaises(self.module.Error):
+            self.install()
+        self.apply(dict(kind='install'))
+        self.assertEqual(self.jobs, ['install'])
+
+    def test_cron_package_and_schedule(self):
+        root = self.server.root
+        (root / 'run/systemd/system').rmdir()
+        self.assertEqual(self.inspect()['automatic']['package'], 'cron')
+        with mock.patch.object(self.system, 'package_job', side_effect=OSError):
+            with self.assertRaises(OSError):
+                self.install()
+        self.assertFalse((root / 'etc/nito-updates').exists())
+        with mock.patch.object(self.system, 'package_job') as install:
+            self.assertFalse(self.install()['automatic']['installed'])
+            self.assertEqual(install.call_args[0][0:2], ('apt', 'install_automatic'))
+            self.assertEqual(install.call_args[0][2][-2:], ['install', 'cron'])
+        (root / 'bin/cron').touch()
+        (root / 'etc/cron.d').mkdir()
+        self.system.tools.clear()
+        before = self.inspect()['automatic']
+        self.assertTrue(before['installed'] and not before['enabled'])
+        self.assertEqual(before['scheduler'], 'cron')
+        cron = root / self.module.CRON
+        with self.assertRaises(self.module.Error):
+            self.apply(self.settings)
+        self.assertFalse(cron.exists())
+        (root / 'proc/123').mkdir(parents=True)
+        (root / 'proc/123/comm').write_text('cron\n')
+        (root / 'proc/123/cmdline').write_bytes(b'/usr/sbin/cron\0')
+        on = self.apply(dict(self.settings, interval=168, weekday=7, time='05:15'))
+        self.assertTrue(on['automatic']['active'])
+        self.assertTrue(cron.read_bytes().startswith(b'15 5 * * 0 root /'))
+        self.assertEqual(cron.stat().st_mode & 0o777, 0o644)
+        with self.assertRaises(self.module.Error):
+            self.apply(dict(kind='install'))
+        self.apply(dict(self.settings, interval=6, time='15:55'))
+        self.assertTrue(cron.read_bytes().startswith(b'55 3,9,15,21 * * * root /'))
+        self.system.automatic_run()
+        self.assertEqual([x[-1] for x in self.commands], ['update', 'upgrade'])
+        with self.system.guard_schedule():
+            self.assertTrue(self.inspect()['automatic']['running'])
+        self.apply(dict(self.settings, enabled=False))
+        self.assertFalse(cron.exists())
+        cron.write_text('external\n')
+        with self.assertRaises(self.module.Error):
+            self.apply(self.settings)
+        self.assertEqual(cron.read_text(), 'external\n')
+
+    def test_openrc_crontab_preserves_other_entries(self):
+        root = self.server.root
+        (root / 'run/systemd/system').rmdir()
+        for name in ['crontab', 'busybox', 'rc-update', 'rc-service']:
+            (root / 'bin' / name).touch()
+        (root / 'bin/crond').symlink_to('busybox')
+        (root / 'etc/init.d').mkdir()
+        (root / 'etc/init.d/crond').touch()
+        (root / 'etc/cron.d').mkdir()
+        original = b'# root\n15 * * * * run-parts /etc/periodic/hourly\n'
+        table = [original]
+        command = self.system.run
+
+        def run(args, data=None, timeout=20):
+            if os.path.basename(args[0]) == 'crontab':
+                if args[1] == '-l':
+                    return 0, table[0], b''
+                self.assertEqual(args[1], '-')
+                table[0] = data
+                return 0, b'', b''
+            if args[1:] == ['crond', 'start']:
+                (root / 'proc/78').mkdir(parents=True)
+                (root / 'proc/78/comm').write_text('crond')
+                (root / 'proc/78/cmdline').write_bytes(b'crond\0')
+            return command(args, data, timeout)
+
+        self.system.run = run
+        self.install()
+        self.assertEqual(table[0], original)
+        self.assertFalse(self.server.changes().count('rc-service crond start'))
+        self.assertTrue(self.apply(self.settings)['automatic']['active'])
+        self.assertIn('rc-update add crond default', self.server.calls)
+        self.assertIn('rc-service crond start', self.server.calls)
+        self.assertTrue(table[0].startswith(original + b'0 3 * * * /'))
+        self.assertNotIn(b' root /', table[0])
+        self.apply(dict(self.settings, interval=12, time='04:09'))
+        self.assertTrue(table[0].startswith(original + b'9 4,16 * * * /'))
+        self.assertEqual(table[0].count(b'runner.py'), 1)
+        self.apply(dict(self.settings, enabled=False))
+        self.assertEqual(table[0], original)
+        table[0] += b'# incomplete'
+        with self.assertRaises(self.module.Error):
+            self.apply(self.settings)
+        self.assertEqual(table[0], original + b'# incomplete')
+
+    def test_packages_by_distribution(self):
+        for manager, package in [('apt', 'cron'), ('dnf', 'cronie'), ('yum', 'cronie'), ('zypper', 'cronie'),
+                                 ('microdnf', 'cronie'), ('pacman', 'cronie'), ('tdnf', 'cronie'), ('xbps', 'cronie'),
+                                 ('apk', 'cronie cronie-openrc'), ('emerge', 'sys-process/cronie')]:
+            with self.subTest(manager=manager), mock.patch.object(self.system, 'manager', return_value=(manager, 'tool')):
+                name, args = self.system.cron_package()
+                self.assertEqual(name, package)
+                self.assertEqual(args[0], 'tool')
+                self.assertEqual(args[-len(name.split()):], name.split())
+
+    def test_schedule_blocks_install_but_allows_check_and_disable(self):
+        self.install()
+        old = self.inspect()
+        self.assertFalse(old['automatic']['enabled'])
+        on = self.apply(self.settings)
+        self.assertTrue(on['automatic']['enabled'] and on['automatic']['active'])
+        self.assertFalse(on['automatic']['reboot'])
+        self.assertIn('03:00:00', self.timer.read_text())
+        self.assertIn('WantedBy=timers.target', self.timer.read_text())
+        self.assertEqual((self.server.root / 'etc/nito-updates/runner.py').read_text(), self.module.source_code())
+        self.assertLess(len(self.module.source_code().encode()) + 8192, 144 * 1024)
+        for action in ('install', 'security'):
+            with self.assertRaises(self.module.Error) as refused:
+                self.apply(dict(kind=action))
+            self.assertEqual(refused.exception.code, 'blocked')
+        with self.assertRaises(self.module.Error) as stale:
+            self.apply(dict(kind='install'), old)
+        self.assertEqual(stale.exception.code, 'changed')
+        self.apply(dict(kind='check'))
+        self.assertEqual(self.jobs, ['check'])
+        self.running = True
+        self.assertTrue(self.inspect()['automatic']['running'])
+        with self.assertRaises(self.module.Error):
+            self.apply(dict(self.settings, enabled=False))
+        self.running = False
+        off = self.apply(dict(self.settings, enabled=False))
+        self.assertFalse(off['automatic']['enabled'] or self.active or self.enabled)
+        self.apply(dict(kind='install'))
+        self.apply(dict(kind='security'))
+        self.assertEqual(self.jobs, ['check', 'install', 'security'])
+        self.system.automatic_run()
+        self.assertFalse(self.commands)
+
+    def test_timer_validation_rollback_and_unowned_files(self):
+        self.timer.write_text('external')
+        with self.assertRaises(self.module.Error):
+            self.install()
+        self.assertEqual(self.timer.read_text(), 'external')
+        self.timer.unlink()
+        self.install()
+        for bad in [dict(interval=7), dict(time='24:00'), dict(time='03:30\nUnit=other.service'),
+                    dict(weekday=False), dict(reboot='yes'), dict(extra='x'), dict(enabled=1)]:
+            with self.assertRaises(self.module.Error):
+                self.apply(dict(self.settings, **bad))
+        self.fail_once = True
+        with self.assertRaises(self.module.Error):
+            self.apply(self.settings)
+        self.assertTrue(self.timer.exists() and not self.active and not self.enabled)
+        self.apply(dict(self.settings, interval=168, weekday=7, time='05:15'))
+        self.assertIn('Sun *-*-* 05:15:00', self.timer.read_text())
+        self.fail_once = True
+        with self.assertRaises(self.module.Error):
+            self.apply(self.settings)
+        self.assertTrue(self.active and self.enabled)
+        self.assertIn('Sun *-*-* 05:15:00', self.timer.read_text())
+        self.apply(dict(self.settings, interval=6, time='15:55'))
+        self.assertIn('03,09,15,21:55:00', self.timer.read_text())
+        self.apply(dict(self.settings, interval=12, time='10:45'))
+        self.assertIn('10,22:45:00', self.timer.read_text())
+
+    def test_no_systemd_and_no_lock_collision(self):
+        (self.server.root / 'run/systemd/system').rmdir()
+        self.assertTrue(self.inspect()['automatic']['supported'])
+        with self.assertRaises(self.module.Error):
+            self.apply(self.settings)
+        self.apply(dict(kind='check'))
+        with self.system.guard_schedule('package-start'):
+            with self.assertRaises(self.module.Error):
+                self.apply(dict(kind='install'))
+        self.assertEqual(self.jobs, ['check'])
+
+    def test_timer_uses_manager_and_reboots_only_when_approved(self):
+        self.install()
+        self.apply(self.settings)
+        flag = self.server.root / 'run/reboot-required'
+        flag.touch()
+        self.system.automatic_run()
+        self.assertEqual([x[-1] for x in self.commands], ['update', 'upgrade'])
+        self.assertTrue(self.inspect()['automatic']['last']['ok'])
+        reboot = ['--no-block', 'reboot']
+        self.assertNotIn(reboot, self.operations)
+        self.apply(dict(self.settings, security=True, reboot=True))
+        flag.unlink()
+        self.system.automatic_run()
+        self.assertEqual(os.path.basename(self.commands[-1][0]), 'unattended-upgrade')
+        self.assertNotIn(reboot, self.operations)
+        flag.touch()
+        self.system.manager_busy = lambda name: True
+        with self.assertRaises(self.module.Error):
+            self.system.automatic_run()
+        self.assertFalse(self.inspect()['automatic']['last']['ok'])
+        self.system.manager_busy = lambda name: False
+        with mock.patch.object(self.system, 'execute_update', side_effect=OSError):
+            with self.assertRaises(OSError):
+                self.system.automatic_run()
+        self.assertNotIn(reboot, self.operations)
+        self.system.automatic_run()
+        self.assertEqual(self.operations.count(reboot), 1)
+        self.server.answer('apt-get -s', '')
+        self.system.automatic_run()
+        self.assertEqual(self.operations.count(reboot), 1)
 
 if __name__ == '__main__':
     unittest.main()

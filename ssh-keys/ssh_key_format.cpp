@@ -1,3 +1,4 @@
+#include "qt_secret_memory.h"
 #include "managed_files.h"
 #include "temporary_ssh_identity.h"
 #include <QChar>
@@ -11,7 +12,6 @@
 #include <QString>
 #include <QStringList>
 #include <QtEndian>
-#include <openssl/crypto.h>
 #include <openssl/ec.h>
 #include <openssl/evp.h>
 #include <array>
@@ -37,7 +37,7 @@ QString managedRelativePath(const QString &path) {
     return relative;
 }
 namespace {
-struct Erase { QByteArray &bytes; ~Erase() { if (!bytes.isEmpty()) OPENSSL_cleanse(bytes.data(), size_t(bytes.size())); } };
+struct Erase { QByteArray &bytes; ~Erase() { QtSecretMemory::clear(bytes); } };
 bool encryptedPayload(const QByteArray &cipher, const QByteArray &kdf, const QByteArray &options,
                       const QByteArray &payload, qsizetype minimumSize) {
     int block = 0;

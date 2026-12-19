@@ -1,8 +1,30 @@
-name: Public backup reader
+name: Verify Nito
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  quick:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify public files and run comparison controls
+        if: runner.os != 'Windows'
+        run: |
+          python3 verify.py
+          python3 research-tests/test_quick.py
+      - name: Verify public files and run comparison controls on Windows
+        if: runner.os == 'Windows'
+        run: |
+          python verify.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python research-tests/test_quick.py
   reader:
     runs-on: ubuntu-24.04
     container: debian:13-slim
@@ -40,8 +62,12 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Install helper test dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-client openssh-server openssl python3 util-linux procps
+          mkdir -p /run/sshd
       - name: Server helper tests
-        working-directory: server-helpers
-        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -p 'test_*.py'
-      - name: Helper check against a Nito
+        run: python3 verify.py --full
+      - name: Test the verifier with a simulated Nito export
         run: PYTHONDONTWRITEBYTECODE=1 python3 research-tests/test_verify_helpers.py

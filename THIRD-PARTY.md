@@ -5,8 +5,7 @@ are not limited by the Nito Freeware License.
 
 ## Where the source is
 
-For every Nito release a **third-party source package** is attached to the matching
-GitHub release of this repository:
+Look for the **third-party source package** under [GitHub Releases](https://github.com/NitoORG/Nito/releases). The files follow this naming convention.
 
 ```
 Nito-<version>-third-party-sources.tar.gz
@@ -33,6 +32,8 @@ package under `third_party/qt6/source/`.
 | OpenSSL 3.5 | Cryptography, TLS, certificates | Apache-2.0 |
 | OpenSSH | SSH on Windows | BSD-style |
 | rpgp (`pgp`) and RustCrypto crates | OpenPGP | Apache-2.0 / MIT |
+| libpq (17.12, 18.7, 19.0) | PostgreSQL client | PostgreSQL License |
+| qrcodegen and quirc | QR code generation and scanning | MIT / ISC |
 | libvterm | Terminal emulation | MIT |
 | tree-sitter and grammars | Editor | MIT |
 | libfido2, libcbor | Security keys | BSD-2-Clause / MIT |

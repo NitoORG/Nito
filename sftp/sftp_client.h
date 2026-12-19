@@ -126,6 +126,10 @@ private:
     bool sftpOnly() const;
     QString m_connectionProgram;
     bool m_uploadCleanupAttempted=false;
+    bool drainTransfer(const std::function<bool(quint32,const QByteArray &)> &, QDeadlineTimer);
+    void drainWrites();
+    QByteArray uploadBlock(QFile &,quint64,const QString &);
+    void writeStatus(const QByteArray &,const QString &);
     struct FileStatus { bool exists=false; RemoteEntry entry; };
     void check();
     void startConnection(const Profile &,const QProcessEnvironment &,const QString &);

@@ -24,10 +24,16 @@ SCRIPT = r'''
 PATH=/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/sbin:/usr/local/bin; export PATH
 LC_ALL=C; export LC_ALL
 user=$1; mark=$2
+# The script and the package manager it starts go on when the connection or this helper ends: a hangup of the
+# terminal is ignored from here on. A package manager that is cut off half-way can leave the server unable to
+# install anything until it is repaired by hand.
 trap '' HUP
 say() { printf '%s %s\n' "$mark" "$1" 2>/dev/null; }
 [ "$(id -u)" = 0 ] || { say 'ERR notroot'; exit 1; }
 say START
+# An account without a password (login with a key only, or a locked password) cannot answer the password question
+# of sudo, so setting sudo up would not help: nothing is changed and Nito says so. Only what /etc/shadow says about
+# a local account counts; an account that is not listed there (a directory service) is left to sudo.
 shadow=/etc/shadow
 if [ -r "$shadow" ]; then
     while IFS=: read -r name hash rest; do
@@ -54,12 +60,15 @@ if ! command -v sudo >/dev/null 2>&1; then
     say INSTALLED
 fi
 command -v visudo >/dev/null 2>&1 || { say 'ERR novisudo'; exit 1; }
+# Most systems keep the settings in /etc/sudoers; some (openSUSE) ship them in /usr/etc/sudoers. Either way the
+# file has to read /etc/sudoers.d, where the one file of this script goes.
 settings=/etc/sudoers
 [ -f "$settings" ] || settings=/usr/etc/sudoers
 [ -f "$settings" ] || { say 'ERR nosudoers'; exit 1; }
 grep -Eq '^[#@]includedir[[:space:]]+/etc/sudoers\.d[[:space:]]*$' "$settings" || { say 'ERR noinclude'; exit 1; }
 [ -d /etc/sudoers.d ] || mkdir -m 0750 /etc/sudoers.d || { say 'ERR write'; exit 1; }
 umask 077
+# A name with a dot is skipped by sudo, so the unfinished file cannot take effect.
 new=$(mktemp /etc/sudoers.d/.nito.XXXXXX) || { say 'ERR write'; exit 1; }
 target=/etc/sudoers.d/90-nito-$user
 printf '# Added by Nito: this account may use sudo.\n%s ALL=(ALL:ALL) ALL\n' "$user" > "$new" && chmod 0440 "$new" && chown 0:0 "$new" || { rm -f "$new"; say 'ERR write'; exit 1; }
@@ -67,6 +76,7 @@ visudo -c -f "$new" >/dev/null 2>&1 || { rm -f "$new"; say 'ERR invalid'; exit 1
 had=0; [ -e "$target" ] && had=1
 if [ "$had" = 1 ]; then cp -p "$target" "$new.old" || { rm -f "$new"; say 'ERR write'; exit 1; }; fi
 mv -f "$new" "$target" || { rm -f "$new" "$new.old"; say 'ERR write'; exit 1; }
+# The whole configuration is checked with the new file in place; it is taken back when sudo rejects it.
 if ! visudo -c >/dev/null 2>&1; then
     if [ "$had" = 1 ]; then mv -f "$new.old" "$target"; else rm -f "$target"; fi
     say 'ERR invalid'; exit 1
@@ -117,10 +127,15 @@ def account():
         fail('The name of this server account cannot be used in the sudo settings safely.')
     return name
 
+def package_manager():
+    if os.path.exists('/run/ostree-booted') or os.statvfs('/').f_flag & getattr(os, 'ST_RDONLY', 1):
+        return ''
+    return next((name for name in MANAGERS if trusted_program(name)), '')
+
 def state():
     root = os.geteuid() == 0
     sudo = trusted_program('sudo') is not None
-    manager = next((name for name in MANAGERS if trusted_program(name)), '')
+    manager = package_manager()
     return {'ok': True, 'root': root, 'user': '' if root else account(), 'sudo': sudo, 'doas': trusted_program('doas') is not None,
             'su': trusted_program('su') is not None, 'manager': manager}
 
@@ -135,7 +150,7 @@ def install(request):
     if not su or not shell:
         fail('The su command is not available on this server, so Nito cannot become root. Install sudo as root and try again.')
     user = account()
-    if not trusted_program('sudo') and not any(trusted_program(name) for name in MANAGERS):
+    if not trusted_program('sudo') and not package_manager():
         fail('sudo is not installed and this server has no package manager that Nito supports. Install sudo as root and try again.', 'refused')
     mark = 'NITO-SUDO-' + secrets.token_hex(16)
     command = shell + ' -c ' + shlex.quote(SCRIPT) + ' nito ' + shlex.quote(user) + ' ' + shlex.quote(mark)

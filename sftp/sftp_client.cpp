@@ -59,6 +59,19 @@ constexpr quint64 BytesUnderWay = 4 * 1024 * 1024;
 QByteArray u32(quint32 n) { QByteArray b(4, 0); qToBigEndian(n, b.data()); return b; }
 QByteArray u64(quint64 n) { QByteArray b(8, 0); qToBigEndian(n, b.data()); return b; }
 QByteArray str(const QByteArray &s) { return u32(s.size()) + s; }
+QByteArray uploadPacket(quint32 id, const QByteArray &handle, quint64 offset, const QByteArray &data) {
+    QByteArray packet;
+    constexpr qsizetype headerSize = 1 + 4 + 4 + 8 + 4;
+    packet.reserve(headerSize + handle.size() + data.size());
+    packet += char(6);
+    packet += u32(id);
+    packet += u32(handle.size());
+    packet += handle;
+    packet += u64(offset);
+    packet += u32(data.size());
+    packet += data;
+    return packet;
+}
 QByteArray pathBytes(const QString &p) {
     if (p.contains(QChar::Null)) throw FileError("Invalid filename.");
     return str(p.toUtf8());
@@ -317,9 +330,23 @@ public:
             if (NativeFile::renameExclusive(source,"file",destination,m_name.constData())!=0)
                 throw FileError(m_path+"\n"+NativeFile::publishError(errno));
         }
+#ifdef Q_OS_LINUX
+        const int readable = ::openat(destination, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (readable < 0 && errno == EACCES) {
+            LocalDirectory volume(source, m_path);
+            cleanup();
+            int result;
+            do { result = ::syncfs(volume.descriptor); } while (result < 0 && errno == EINTR);
+            if (result != 0) throw FileError(localError(m_path));
+            return;
+        }
+        if (readable < 0) throw FileError(localError(m_path));
+        cleanup();
+#else
         cleanup();
         const int readable = ::openat(destination, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         if (readable < 0) throw FileError(localError(m_path));
+#endif
         const int result = NativeFile::syncDirectory(readable), failure = errno;
         ::close(readable);
         if (result != 0) { errno = failure; throw FileError(localError(m_path)); }
@@ -593,6 +620,10 @@ QByteArray SftpClient::receive(int timeout, QDeadlineTimer deadline, bool option
             if (n < 1 || n > quint32(MaximumPacket)) throw FileError("Invalid SFTP packet size.");
             if (m_buffer.size() >= n + 4) {
                 auto result = m_buffer.mid(4,n); m_buffer.remove(0,n+4);
+                if (quint8(result[0])==101 && result.size()<9) {
+                    m_protocolUsable=false;
+                    throw FileError("Invalid SFTP reply.");
+                }
                 if(result.size()>=5 && quint8(result[0])!=2) {
                     const auto id=qFromBigEndian<quint32>(result.constData()+1);
                     if(!m_outstanding.remove(id)) throw FileError("Unexpected SFTP response identifier.");
@@ -713,6 +744,62 @@ void SftpClient::cleanupUploads() {
         });
     } catch(const FileError &) {m_protocolUsable=false;}
 }
+static bool transferReply(quint8 type, const QByteArray &packet) {
+    if (packet.isEmpty()) return false;
+    Reader reader{packet,1};
+    const auto kind=quint8(packet.at(0));
+    if (kind==101) {
+        const auto result=reader.number();
+        reader.string();
+        reader.string();
+        if ((type==4 && result!=0) || (result>=5 && result<=7)) return false;
+        if (!result && (type==3 || type==5 || type==7 || type==8)) return false;
+    } else if (type==3 && kind==102) {
+        const auto size=reader.number();
+        return size && size<=256 && size==quint32(packet.size()-reader.at);
+    } else if (type==5 && kind==103) {
+        return reader.number()==quint32(packet.size()-5);
+    } else if ((type==7 || type==8) && kind==105) {
+        reader.attributes();
+    } else if (type==200 && kind==201) {
+        return packet.size()==89;
+    } else return false;
+    return reader.at==packet.size();
+}
+
+bool SftpClient::drainTransfer(const std::function<bool(quint32,const QByteArray &)> &accept, QDeadlineTimer deadline) {
+    m_protocolUsable=false;
+    if (!alive() || m_outputRejected || m_hostKeyChanged) return false;
+    try {
+        while (!(m_outstanding-m_ignoredSpaceReplies).isEmpty()) {
+            auto packet=receive(5000,deadline);
+            Reader reader{packet,1};
+            const auto id=reader.number();
+            packet.remove(1,4);
+            if (!accept(id,packet)) return false;
+        }
+    } catch (const FileError &) { return false; }
+    m_protocolUsable=alive() && m_buffer.isEmpty() && !m_outputRejected && !m_hostKeyChanged;
+    return m_protocolUsable;
+}
+
+void SftpClient::drainWrites() {
+    drainTransfer([](quint32,const QByteArray &next) { return transferReply(6,next); },QDeadlineTimer(5000));
+}
+
+QByteArray SftpClient::uploadBlock(QFile &input,quint64 remaining,const QString &local) {
+    const auto data=input.read(m_block);
+    if (input.error()==QFileDevice::NoError && quint64(data.size())<=remaining) return data;
+    if (!m_protocolUsable) drainWrites();
+    if (input.error()!=QFileDevice::NoError) throw FileError(input.errorString());
+    throw FileError("Source file changed during upload: "+local);
+}
+
+void SftpClient::writeStatus(const QByteArray &packet,const QString &path) {
+    if (code(packet)!=0 && transferReply(6,packet)) drainWrites();
+    status(packet,path);
+}
+
 bool SftpClient::settleAfterCancel() {
     if(!alive() || m_outputRejected || m_hostKeyChanged) return false;
     const QScopedValueRollback cleanup(m_duplicateCleanup,true);
@@ -933,18 +1020,16 @@ void SftpClient::uploadResumable(QFile &input,const QString &local,const QString
         SftpTransferWindow window(m_requests,m_block,MaximumBufferedOutput);
         while(!eof || !pending.isEmpty()) {
             while(!eof && pending.size()<requestRoom(window.requests())) {
-                check();const auto bytes=input.read(m_block);
-                if(input.error()!=QFileDevice::NoError) throw FileError(input.errorString());
+                check();const auto bytes=uploadBlock(input,quint64(source.st_size)-issued,local);
                 if(bytes.isEmpty()) {eof=true;break;}
-                if(quint64(bytes.size())>quint64(source.st_size)-issued) throw FileError("Source file changed during upload: "+local);
                 const auto id=nextId();pending.insert(id,bytes.size());
-                send(QByteArray(1,char(6))+u32(id)+str(handleValue)+u64(issued)+str(bytes),true);issued+=bytes.size();
+                send(uploadPacket(id,handleValue,issued,bytes),true);issued+=bytes.size();
             }
             if(pending.isEmpty()) break;
             auto packet=receive();Reader reply{packet};reply.byte();const auto id=reply.number();
             if(!pending.contains(id)) throw FileError("Unexpected SFTP response identifier.");
             const auto bytes=pending.take(id);
-            offset+=bytes;packet.remove(1,4);status(packet,temporary);
+            offset+=bytes;packet.remove(1,4);writeStatus(packet,temporary);
             window.confirmed(bytes,quint64(source.st_size)-offset);
             if(pending.isEmpty()) m_protocolUsable=true;
             progress(local,offset,source.st_size);
@@ -1072,13 +1157,21 @@ QVector<SftpClient::FileStatus> SftpClient::statMany(const QStringList &paths) {
             const auto index=pending.take(id); packet.remove(1,4);
             if (code(packet)==2) continue;
             Reader reader{packet};
-            if (reader.byte()!=105) {status(packet,paths[index]); throw FileError("Invalid file attributes reply.");}
+            if (reader.byte()!=105) {
+                if (transferReply(7,packet))
+                    drainTransfer([&](quint32 id,const QByteArray &next) { return pending.remove(id) && transferReply(7,next); },QDeadlineTimer(5000));
+                status(packet,paths[index]);
+                throw FileError("Invalid file attributes reply.");
+            }
             results[index].entry=reader.attributes(); results[index].exists=true;
         }
         m_protocolUsable=true;
     } catch (...) {
-        m_protocolUsable=false; signalSshProcessGroup(m_process);
-        m_process.kill(); m_process.waitForFinished(1000); throw;
+        if (!m_protocolUsable) {
+            signalSshProcessGroup(m_process);
+            m_process.kill(); m_process.waitForFinished(1000);
+        }
+        throw;
     }
     return results;
 }
@@ -1469,22 +1562,21 @@ void SftpClient::uploadFile(const QString &local, const QString &remote, const P
         SftpTransferWindow window(m_requests,m_block,MaximumBufferedOutput);
         while (!eof || !pending.isEmpty()) {
             while (!eof && pending.size()<requestRoom(window.requests())) {
-                check(); const auto data=input.read(m_block);
-                if (input.error()!=QFileDevice::NoError) throw FileError(input.errorString());
+                check(); const auto data=uploadBlock(input,quint64(info.st_size)-issued,local);
                 if (data.isEmpty()) {eof=true; break;}
-                if (quint64(data.size())>quint64(info.st_size)-issued) throw FileError("Source file changed during upload: " + local);
                 const auto id=nextId();
                 if (pending.contains(id)) throw FileError("Duplicate SFTP request identifier.");
                 m_protocolUsable=false; pending.insert(id,data.size());
-                send(QByteArray(1,char(6))+u32(id)+str(h)+u64(issued)+str(data));
+                send(uploadPacket(id,h,issued,data));
                 issued+=data.size();
             }
             if (pending.isEmpty()) break;
             auto packet=receive(); Reader reply{packet}; reply.byte(); const auto id=reply.number();
             if (!pending.contains(id)) throw FileError("Unexpected SFTP response identifier.");
             const auto size=pending.take(id);
+            packet.remove(1,4); writeStatus(packet,temporary);
             if (pending.isEmpty()) m_protocolUsable=true;
-            packet.remove(1,4); status(packet,temporary); offset+=size; progress(local,offset,info.st_size);
+            offset+=size; progress(local,offset,info.st_size);
             window.confirmed(size,quint64(info.st_size)-offset);
         }
         if (offset != quint64(info.st_size) || !unchanged(fd, info)) throw FileError("Source file changed during upload: " + local);
@@ -1589,7 +1681,15 @@ void SftpClient::downloadFile(const QString &remote, const RemoteEntry &entry, c
 void SftpClient::transferFiles(bool upload, const QStringList &sources, const QString &destination, int parallel,
                                const Progress &progress, const Overwrite &overwrite,UploadResume::Options *resume,const PlanObserver &planned) {
     const BackupActivity::Busy busy;
+    if (!m_protocolUsable) throw FileError("SSH connection cannot be reused.");
     m_uploadCleanupAttempted=false;
+    if (upload && idle()) {
+        m_uploadCandidates.clear();
+        m_createdUploads.clear();
+        m_uploadDirectoryCandidates.clear();
+        m_uploadDirectories.clear();
+        m_removedUploads.clear();
+    }
     const QScopedValueRollback options(m_resumeOptions,upload?resume:nullptr);
     const auto cleanup=qScopeGuard([&] {if(upload && m_cancel.load()) {try {cleanupUploads();} catch(...) {}}});
     if (upload) { m_newUploads.clear(); m_collectNewUploads = true; }
@@ -1819,7 +1919,8 @@ void SftpClient::transferFiles(bool upload, const QStringList &sources, const QS
         Stage stage = Opening;
     };
     std::vector<std::unique_ptr<Active>> active;
-    struct Pending { Active *file=nullptr; quint64 bytes=0, offset=0; };
+    struct Pending { Active *file=nullptr; quint64 bytes=0, offset=0; quint8 type=0; };
+    bool recoverable=true;
     QHash<quint32, Pending> pending;
     qsizetype next = 0;
     const int concurrentFiles=qMax(1,qMin(parallel,int(files.size())));
@@ -1830,8 +1931,10 @@ void SftpClient::transferFiles(bool upload, const QStringList &sources, const QS
     const auto issue = [&](Active &file, Stage stage, quint8 type, const QByteArray &body, quint64 bytes=0, quint64 offset=0) {
         check(); const auto id = nextId();
         if (pending.contains(id)) throw FileError("Duplicate SFTP request identifier.");
-        file.stage = stage; pending.insert(id, {&file,bytes,offset}); m_protocolUsable=false;
+        recoverable=false;
+        file.stage = stage; pending.insert(id, {&file,bytes,offset,type}); m_protocolUsable=false;
         send(QByteArray(1, char(type)) + u32(id) + body);
+        recoverable=true;
     };
     const auto openUpload=[&](Active &file) {
         const auto token=QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -1935,6 +2038,28 @@ void SftpClient::transferFiles(bool upload, const QStringList &sources, const QS
             issue(file, Reading, 5, str(file.handle) + u64(file.size) + u32(m_block), m_block, file.size);
         }
     };
+    const auto settle = [&] {
+        const QDeadlineTimer deadline(5000,Qt::PreciseTimer);
+        const auto consume = [&](quint32 id,const QByteArray &packet) {
+            const auto reply=pending.take(id);
+            if (!reply.file || !transferReply(reply.type,packet)) return false;
+            if (reply.type==3 && quint8(packet[0])==102) {
+                Reader reader{packet};
+                reader.byte();
+                reply.file->handle=reader.string();
+            } else if (reply.type==4) {
+                m_uploadHandles.remove(reply.file->temporary);
+                reply.file->handle.clear();
+            }
+            return true;
+        };
+        if (m_ignoredSpaceReplies.size()>=64 || !drainTransfer(consume,deadline) || !pending.isEmpty()) return false;
+        try {
+            for (const auto &file:active)
+                if (!file->handle.isEmpty()) closeHandle(file->handle,deadline);
+        } catch (const FileError &) { return false; }
+        return alive() && idle();
+    };
     try {
         for (int i = 0; i < parallel && next < files.size(); ++i) {
             active.push_back(std::make_unique<Active>()); begin(*active.back());
@@ -1942,8 +2067,10 @@ void SftpClient::transferFiles(bool upload, const QStringList &sources, const QS
         while (!pending.isEmpty()) {
             QDeadlineTimer deadline=QDeadlineTimer::Forever;
             for(const auto &file:active) if(file->stage==Space && file->spaceDeadline<deadline) deadline=file->spaceDeadline;
+            recoverable=false;
             auto packet = receive(60000,deadline,true);
             if(packet.isEmpty()) {
+                recoverable=true;
                 QVector<Active *> expired;
                 for(auto entry=pending.begin();entry!=pending.end();) {
                     auto *file=entry->file;
@@ -1959,6 +2086,7 @@ void SftpClient::transferFiles(bool upload, const QStringList &sources, const QS
             auto *file = response.file;
             if (!file) throw FileError("Unexpected SFTP response identifier.");
             packet.remove(1, 4); Reader reader{packet};
+            recoverable=transferReply(response.type,packet);
             switch (file->stage) {
             case Space:
                 verifyUploadSpace(packet,file->file.target,file->size); openUpload(*file); break;
@@ -2062,6 +2190,7 @@ void SftpClient::transferFiles(bool upload, const QStringList &sources, const QS
                 issue(*file, Closing, 4, str(file->handle)); break;
             case Closing:
                 status(packet, file->file.source); file->handle.clear();
+                m_uploadHandles.remove(file->temporary);
                 if (upload) issue(*file, TargetChecked, 7, pathBytes(file->file.target));
                 else {
                     check();
@@ -2111,8 +2240,11 @@ void SftpClient::transferFiles(bool upload, const QStringList &sources, const QS
         }
         QString message = QString::fromUtf8(error.what());
         for (const auto &file : active) if (!file->temporary.isEmpty()) message += "\nIncomplete upload may remain at: " + file->temporary;
-        m_protocolUsable=false; signalSshProcessGroup(m_process);
-        m_process.kill(); m_process.waitForFinished(1000);
+        if (!recoverable || m_cancel.load() || !settle()) {
+            m_protocolUsable=false;
+            signalSshProcessGroup(m_process);
+            m_process.kill(); m_process.waitForFinished(1000);
+        }
         throw FileError(message);
     }
 }

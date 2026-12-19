@@ -122,21 +122,59 @@ struct Reader::State {
         }
         return false;
     }
-    bool parityCopy(std::uint32_t group, std::uint32_t index, Bytes &symbol, const Control &control) {
-        const auto &stripe = root.layout.stripes[group]; Bytes raw(stripe.width + 64);
-        if (input.read(stripe.positions[index],raw,control) == ReadResult::Missing) return false;
-        const auto data = View(raw).first(stripe.width); auto checksumInput = parityContext(root, group, index); append(checksumInput, data);
+    bool validParity(std::uint32_t group, std::uint32_t index, View raw) {
+        const auto &stripe = root.layout.stripes[group];
+        if (raw.size() != stripe.width + 64) return false;
+        const auto data = raw.first(stripe.width); auto checksumInput = parityContext(root, group, index); append(checksumInput, data);
         Digest checksum{}, mac{};
         require(FormatCrypto::sha3(checksumInput, checksum), Error::Crypto);
-        if (!digestEqual(checksum, View(raw).subspan(stripe.width, 32))) return false;
+        if (!digestEqual(checksum, raw.subspan(stripe.width, 32))) return false;
         auto macInput = parityContext(root, group, index); append(macInput, checksum);
         require(FormatCrypto::hmac(key->parity(), macInput, mac), Error::Crypto);
-        if (!digestEqual(mac, View(raw).subspan(stripe.width + 32, 32))) return false;
-        symbol.assign(data.begin(), data.end()); return true;
+        return digestEqual(mac, raw.last(32));
+    }
+    using Gaps = std::vector<std::uint32_t>;
+    void fragments(std::uint32_t index, std::uint32_t slot, View first, View second, Mutable candidate, Gaps &gaps) const {
+        static_assert(FormatRs::MaximumData <= 32);
+        const auto boundaries = sectors(index,first,second);
+        for (std::size_t piece = 1; piece < boundaries.size(); ++piece) {
+            const auto start = boundaries[piece-1], length = boundaries[piece] - start;
+            const auto one = first.subspan(start,length), two = second.subspan(start,length);
+            const bool lostFirst = zero(one), lostSecond = zero(two);
+            if ((lostFirst && lostSecond) || (!lostFirst && !lostSecond && !FormatCrypto::equal(one,two))) {
+                if (gaps.empty()) gaps.resize(candidate.size());
+                for (auto k = start; k < start+length; ++k) gaps[k] |= std::uint32_t(1) << slot;
+                continue;
+            }
+            const auto bytes = lostFirst ? two : one;
+            std::copy(bytes.begin(),bytes.end(),candidate.begin()+start);
+        }
+    }
+    bool recoverRanges(const FormatRs::Code &code, Shards &shards, const Gaps &gaps, const Control &control) const {
+        auto available = shards.available;
+        const auto parity = std::count(available.begin()+code.data(),available.end(),1);
+        if (!parity || gaps.empty()) return false;
+        bool repaired = false;
+        std::vector<Mutable> slices(shards.bytes.size());
+        for (std::size_t start = 0; start < gaps.size();) {
+            check(control);
+            const auto mask = gaps[start];
+            auto end = start+1;
+            while (end < gaps.size() && gaps[end] == mask) ++end;
+            if (mask && std::popcount(mask) <= parity) {
+                for (std::size_t j = 0; j < code.data(); ++j) available[j] = !(mask & (std::uint32_t(1) << j));
+                for (std::size_t j = 0; j < slices.size(); ++j) slices[j] = Mutable(shards.bytes[j]).subspan(start,end-start);
+                require(code.recover(slices,available,[&] { check(control); return false; }),Error::Crypto);
+                repaired = true;
+            }
+            start = end;
+        }
+        return repaired;
     }
     Shards stripe(std::uint32_t group, bool assess, const Control &control) {
         check(control); const auto &description = root.layout.stripes[group]; const auto count = description.data + description.parity;
         const auto groups = std::uint32_t(root.layout.stripes.size());
+        Gaps gaps;
         Shards result; result.bytes.assign(count, Bytes(description.width, 0)); result.available.assign(count, 0);
         for (std::uint32_t j = 0; j < description.data; ++j) {
             check(control); const auto index = group + j * groups; Bytes first, second;
@@ -148,7 +186,7 @@ struct Reader::State {
             if (one || two || joined) {
                 const auto &chosen = one ? first : two ? second : merged; std::copy(chosen.begin(), chosen.end(), result.bytes[j].begin()); result.available[j] = 1;
                 if (joined) remember(index,chosen);
-            }
+            } else fragments(index,j,first,second,result.bytes[j],gaps);
             if (assess) {
                 blocks[index].copy = one ? Copy::First : two ? Copy::Second : joined ? Copy::Combined : Copy::Missing;
                 blocks[index].selection = selection;
@@ -156,15 +194,50 @@ struct Reader::State {
                 if (!one || !two) { damaged = true; ++report.damagedBlocks; report.damagedCopies += std::uint32_t(!one) + std::uint32_t(!two); }
             }
         }
+        const auto missing = std::count(result.available.begin(),result.available.begin()+description.data,0);
+        const bool rebuildParity = !gaps.empty() && missing <= description.parity;
+        std::vector<Bytes> damagedRows;
         for (std::uint32_t j = 0; j < description.parity; ++j) {
-            check(control); Bytes parity;
-            if (parityCopy(group, j, parity,control)) { result.bytes[description.data + j] = std::move(parity); result.available[description.data + j] = 1; }
-            else if (assess) { damaged = true; ++report.damagedParity; }
+            check(control);
+            Bytes raw(description.width + 64);
+            const auto read = input.read(description.positions[j],raw,control);
+            if (read != ReadResult::Missing && validParity(group,j,raw)) {
+                std::copy_n(raw.begin(),description.width,result.bytes[description.data+j].begin());
+                result.available[description.data+j] = 1;
+            } else {
+                if (rebuildParity && read != ReadResult::Missing) {
+                    if (damagedRows.empty()) damagedRows.resize(description.parity);
+                    damagedRows[j] = std::move(raw);
+                }
+                if (assess) { damaged = true; ++report.damagedParity; }
+            }
         }
-        std::vector<std::span<Byte>> views; for (auto &value : result.bytes) views.emplace_back(value);
         const FormatRs::Code code(description.data, description.parity);
         const auto cancellation = [&] { check(control); return false; };
-        if (code.recover(views, result.available, cancellation)) {
+        const auto encode = [&] {
+            std::vector<Bytes> parity(description.parity,Bytes(description.width));
+            std::vector<View> data;
+            std::vector<Mutable> output;
+            for (std::uint32_t j = 0; j < description.data; ++j) data.emplace_back(result.bytes[j]);
+            for (auto &value : parity) output.emplace_back(value);
+            require(code.encode(data,output,cancellation),Error::Crypto);
+            return parity;
+        };
+        if (!damagedRows.empty() && missing > std::count(result.available.begin()+description.data,result.available.end(),1)) {
+            const auto candidates = encode();
+            for (std::uint32_t j = 0; j < description.parity; ++j) {
+                auto &raw = damagedRows[j];
+                if (raw.empty()) continue;
+                check(control);
+                for (std::size_t k = 0; k < gaps.size(); ++k) if (!gaps[k]) raw[k] = candidates[j][k];
+                if (!validParity(group,j,raw)) continue;
+                std::copy_n(raw.begin(),description.width,result.bytes[description.data+j].begin());
+                result.available[description.data+j] = 1;
+            }
+        }
+        std::vector<Mutable> views;
+        for (auto &value : result.bytes) views.emplace_back(value);
+        if (missing && (code.recover(views,result.available,cancellation) || recoverRanges(code,result,gaps,control))) {
             for (std::uint32_t j = 0; j < description.data; ++j) if (!result.available[j]) {
                 check(control); const auto index = group + j * groups; const auto length = root.layout.blocks[index].plain + 16;
                 Bytes plain;
@@ -176,10 +249,7 @@ struct Reader::State {
         }
         bool complete = true; for (std::uint32_t j = 0; j < description.data; ++j) complete = complete && result.available[j];
         if (complete && assess) {
-            std::vector<Bytes> parity(description.parity, Bytes(description.width)); std::vector<std::span<const Byte>> input; std::vector<std::span<Byte>> output;
-            for (std::uint32_t j = 0; j < description.data; ++j) input.emplace_back(result.bytes[j]);
-            for (auto &value : parity) output.emplace_back(value);
-            require(code.encode(input, output, cancellation), Error::Crypto);
+            const auto parity = encode();
             for (std::uint32_t j = 0; j < description.parity; ++j) if (result.available[description.data + j] && !FormatCrypto::equal(parity[j], result.bytes[description.data + j])) { damaged = true; ++report.damagedParity; }
         }
         if (assess) for (std::uint32_t j = 0; j < description.data; ++j) {

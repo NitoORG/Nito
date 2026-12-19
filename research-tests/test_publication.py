@@ -21,13 +21,16 @@ def bundle(path, files):
 class Publication(unittest.TestCase):
     def test_inventory(self):
         keep = {"third_party/example/SOURCE.txt": b"public origin\n",
-                "third_party/qt6/6.1/linux/licenses/LICENSE": b"public license\n"}
+                "third_party/postgresql/SOURCES.json": b"{}",
+                "third_party/quirc/LICENSE": b"license",
+                "third_party/qrcodegen/qrcodegen.c": b"source"}
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             first, second = root / "part1.gz", root / "part2.gz"
-            bundle(first, {"third_party/example/SOURCE.txt": keep["third_party/example/SOURCE.txt"],
+            bundle(first, {**keep,
                            "src/example.cpp": b"synthetic application placeholder\n",
                            "notes.txt": b"synthetic release note\n"})
+            keep["third_party/qt6/6.1/linux/licenses/LICENSE"] = b"public license\n"
             bundle(second, {"third_party/qt6/6.1/linux/licenses/LICENSE":
                             keep["third_party/qt6/6.1/linux/licenses/LICENSE"],
                             "third_party/qt6/6.1/linux/bin/tool": b"synthetic binary",

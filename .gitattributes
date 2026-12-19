@@ -1,3 +1,16 @@
 third_party/** linguist-vendored
 openpgp/patches/ml-dsa/** linguist-vendored
 format/tests/golden/** linguist-generated binary
+*.py text eol=lf
+*.cpp text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.go text eol=lf
+*.rs text eol=lf
+*.inc text eol=lf
+*.asc -text
+*.webp binary
+format/FILE-FORMAT.txt text eol=lf
+*.sh text eol=lf
+third_party/** -text
+openpgp/patches/** -text

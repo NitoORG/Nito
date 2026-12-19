@@ -1,96 +1,127 @@
-# Nito: open components
+<h1 align="center"><img src="docs/images/nito.svg" width="44" alt="" valign="middle"> Nito</h1>
+<p align="center"><strong>Open components and verification tools for Nito 1.07.58</strong></p>
+<p align="center">
+  <a href="https://nito.org/#download">Download Nito</a> ·
+  <a href="research-tests/README.md">Verification guide</a> ·
+  <a href="https://github.com/NitoORG/Nito/actions/workflows/verify.yml">Test runs</a> ·
+  <a href="SECURITY.md">Report a security issue</a>
+</p>
 
-[nito.org](https://nito.org) · Nito 1.06.20
+Nito brings SSH, file transfers, remote editing and database management into one desktop app.
+Here you can inspect the scripts Nito sends to a server, compare them with your installation
+and test how Nito recovers a damaged backup.
 
-Nito is a partially open source project, and its source will be opened gradually.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/nginx-dark.webp">
+    <img width="49%" src="docs/images/nginx-light.webp" alt="Nito managing Nginx websites and proxies on a demo server">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/postgresql-dark.webp">
+    <img width="49%" src="docs/images/postgresql-light.webp" alt="Nito running a PostgreSQL query on a sample database">
+  </picture>
+</p>
 
-Open source code includes, but is not limited to, the components that can be used
-and checked on their own. the encrypted file format, the OpenPGP backend, the
-network helper, the helper scripts Nito runs on your servers and security building
-blocks, as well as all code that must be open according to the licences of the
-third-party software Nito uses.
+## Quick check
 
-The Nito application itself (interface, Dashboard, Vault, Terminal, Files, Editor,
-Manage server windows and the build system) stays closed source. It is freeware for
-individuals and companies and is distributed only through
-[nito.org](https://nito.org). This repository cannot be used to build Nito.
-
-## Why this repository exists
-
-So you do not have to take our word for it. You can check:
-
-- **what Nito runs on your server** when you use Manage server: the Python helpers,
-  with their tests, and a check that the helpers inside *your* Nito are the same code
-  and pass those tests;
-- **how your data is encrypted**: the frozen NITOENC5 specification, the reader and
-  writer, and an independent Python encoder that reproduces the published test
-  files byte for byte;
-- **how files are signed, verified and encrypted**: the OpenPGP backend (RFC 9580,
-  post-quantum ML-DSA / ML-KEM) and every patch applied to its dependencies;
-- **how network traffic leaves Nito** through a SOCKS5 proxy;
-- **how secrets are handled in memory** and how the ssh command line is hardened;
-- **how SSH keys and host keys are checked**, and how Files talks SFTP.
-
-## Contents
-
-| Folder | What it is | Language |
-| --- | --- | --- |
-| [`format/`](format/) | NITOENC5 encrypted container: specification, core reader/writer, independent reference encoder and frozen test files | C++ (Qt Core, OpenSSL), Python |
-| [`openpgp/`](openpgp/) | OpenPGP backend used for Sign, Verify, Encrypt and Decrypt, plus the patches Nito applies to its dependencies | Rust |
-| [`network/`](network/) | Network helper: SOCKS5 transport and the private channel to Nito | Go |
-| [`server-helpers/`](server-helpers/) | The scripts Manage server sends to a server (SSH Key, Users, Disks, Network, Updates, Firewall, Services, Logs, Swap, sudo setup), with tests | Python 3 |
-| [`security/`](security/) | Secure memory, Linux Landlock sandbox for helper processes, hardened ssh command line, guard for shared ssh connections | C++ |
-| [`sftp/`](sftp/) | Nito's own SFTP client used by Files and the Editor | C++ |
-| [`ssh-keys/`](ssh-keys/) | OpenSSH key format and validation, built-in key generator glue, `authorized_keys` model, trusted host keys | C++, C |
-| [`vault/`](vault/) | Password generator, CSV import/export, encrypted `.nito` archives | C++ |
-| [`third_party/`](third_party/) | Source of the smaller libraries compiled into Nito: libvterm, OpenSSH key-generator files, libfido2, libcbor, zlib, libudev-zero, tree-sitter runtime, each under its own licence | C |
-| [`tools/`](tools/) | Script that makes the third-party source package | Shell |
-
-Most C++ components depend on the desktop application. The public backup reader
-can be built separately. See [reproducible checks](research-tests/README.md)
-for byte-level recovery, wrong-password and release-signature tests. The
-[public workflow](.github/workflows/verify.yml) covers the format encoder, C++ backup reader, source-package contents
-and the server helper tests on Python 3.8 and 3.13.
-
-## Check it yourself
-
-Run each command from the repository root.
+Open a terminal in the extracted repository and run this command with Python 3.8 or later.
 
 ```sh
-python3 format/tests/reference_format5.py --require-cryptography
-(cd server-helpers && python3 -m unittest discover -s tests -p 'test_*.py')
-python3 research-tests/verify_helpers.py --nito /path/to/Nito
-(cd openpgp && cargo check --locked)
-(cd network && go vet ./... && go test -count=1 ./...)
+python3 verify.py
 ```
 
-The helper check needs Nito 1.05.95 or later: it runs `Nito -helpers`, compares the helpers inside
-that Nito with `server-helpers/src` and runs the published tests against them. Use the commit of this
-repository whose README names the version that `Nito -version` prints; the check reports both versions. The encoder needs Python cryptography with Argon2id (setup in the linked guide). Cargo check compiles the
-backend. Its full test suite additionally uses upstream sample files from the
-matching third-party source package. See [openpgp](openpgp/README.md).
+On Windows, use `py -3 verify.py`. The check runs offline with the Python standard library.
+It compares the published source files with the [release inventory](research-tests/release.json),
+compiles all 14 server scripts in memory and checks the format specification and 35 test files.
 
-To check that a Nito download is genuine, use the SHA-256 and GPG signatures next to
-each download on [nito.org](https://nito.org).
+**`PASS  Public files only`** means the local files match this checkout’s inventory.
+To check a download or an installed copy, choose the relevant test below.
 
-## Third-party software
+<details>
+<summary><strong>Compare the scripts in your Nito installation</strong></summary>
 
-Nito uses Qt (LGPL-3.0), OpenSSL, OpenSSH, libvterm, tree-sitter, rpgp, libfido2 and
-other libraries. The smaller ones are in [`third_party/`](third_party/); their complete corresponding source code, licence texts and the
-patches Nito applies are published as the **third-party source package** under
-[Releases](../../releases), one package per Nito version. See
-[THIRD-PARTY.md](THIRD-PARTY.md).
+Use a trusted copy of Nito 1.07.58. Replace the example path with the path to your executable.
 
-## Licence
+```sh
+python3 verify.py --nito "/path/to/Nito"
+```
 
-The code in this repository is licensed under the [Apache License 2.0](LICENSE),
-unless a file or folder says otherwise. Everything in `third_party/` and
-`openpgp/patches/ml-dsa` keeps its own licence.
+```powershell
+py -3 verify.py --nito "C:\Program Files\Nito\Nito.exe"
+```
 
-This licence covers only the files in this repository. The Nito application is
-licensed under the Nito Freeware License, which gives no right to its source code.
-The name "Nito" and the Nito logo are not licensed under Apache-2.0; see [NOTICE](NOTICE).
+The tool runs `-version` and `-helpers` in a temporary directory. It checks the original
+bytes against the release inventory, then compares the published code and Python syntax trees.
+A match covers the embedded scripts only. You can also use `--folder` with an existing export.
 
-## Security
+</details>
 
-Found a problem? See [SECURITY.md](SECURITY.md).
+<details>
+<summary><strong>Verify a downloaded package before opening it</strong></summary>
+
+Save the package and its Ed25519 signature from [Downloads](https://nito.org/#download)
+in the same directory. With GnuPG installed, replace both example values below.
+
+```sh
+python3 verify.py --download "path/to/package" --sha256 "64-hexadecimal-characters"
+```
+
+The verifier reads `package.ed2.asc` next to `package` and checks the SHA-256 digest
+and signature without running the download. Confirm the [release key](https://nito.org/#keys)
+fingerprint independently.
+
+```text
+4C7A 6C82 9A08 9D46 BE5C  A32D 66EF B66F CED8 61BD
+```
+
+This command checks the Ed25519 signature. The separate ML-DSA-87+Ed448 signature can be verified in Nito.
+
+</details>
+
+<details>
+<summary><strong>Run the Linux server tests</strong></summary>
+
+```sh
+python3 verify.py --full
+```
+
+The tests use local fixtures. To run them against a matching installed copy, add
+`--nito "/path/to/Nito"`. See the [tool requirements](server-helpers/README.md)
+for OpenSSH and other platform checks. The summary reports skipped tests.
+
+</details>
+
+## What you can inspect
+
+| Component | What to look for |
+| --- | --- |
+| [Server management](server-helpers/) | The Python scripts used for Nginx, mail, PostgreSQL, Valkey, SSH and system administration |
+| [Backup format](format/) | The NITOENC5 reader, writer, specification and independent Python encoder |
+| [OpenPGP](openpgp/) | The Rust signing and encryption backend and its dependency patches |
+| [SSH keys](ssh-keys/) · [SFTP](sftp/) | Host verification, key handling, file transfers and checksums |
+| [Network](network/) | The Go SOCKS5 relay and its local connection to Nito |
+| [Security](security/) · [Vault](vault/) | Secret handling, process restrictions, password generation and archive code |
+
+### Can a damaged backup be recovered?
+
+The [recovery test](format/tests/test_format_spread.cpp) creates 40 sample records and
+damages copies of the archive in 100 ways. Each case must recover every record and match
+every original byte. A separate test checks that a failed password attempt clears access
+to previously opened records.
+
+```sh
+python3 verify.py --recovery
+```
+
+This builds the public tests in a temporary directory. See the [build requirements](research-tests/README.md)
+or run **Verify Nito** from [Actions](https://github.com/NitoORG/Nito/actions/workflows/verify.yml) in your fork.
+
+## Scope and licence
+
+This repository publishes selected components. The desktop interface and application build
+system remain private. The complete app is available free for personal and business use
+from [nito.org](https://nito.org/) under the Nito Freeware License.
+
+The published code uses the [Apache License 2.0](LICENSE) unless stated otherwise.
+[Third-party code](THIRD-PARTY.md) retains its own licences. See [NOTICE](NOTICE)
+for the Nito name and logo.

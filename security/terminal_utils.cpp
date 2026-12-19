@@ -1,5 +1,8 @@
+#include "postgresql/host.h"
 #include "demo_session.h"
 #include <QChar>
+#include <QFile>
+#include <QRegularExpression>
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QString>
@@ -88,6 +91,28 @@ bool canBuildSshCommand(const Profile &p) {
 }
 SshCommand buildSshCommand(const Profile &p) { return commandForProfile(p, false); }
 
+QString buildReleaseCommand(const QString &stamp) {
+    static const QRegularExpression digest(QStringLiteral("\\A[0-9a-f]{64}\\z"));
+    QFile file(QStringLiteral(":/server_updates_remote.py"));
+    if (!digest.match(stamp).hasMatch() || !file.open(QIODevice::ReadOnly)) return {};
+    const auto source = file.readAll();
+    const auto start = source.indexOf("class ReleaseUpgrade:");
+    const auto end = source.indexOf("class UpdateSystem(System):");
+    if (start < 0 || end <= start) return {};
+    const auto packed = QString::fromLatin1(qCompress(source.mid(start,end-start),9).mid(4).toBase64());
+    const auto python = QStringLiteral("import base64,zlib,os,sys,stat,subprocess,re,hashlib,glob,json,tempfile\n"
+        "exec(zlib.decompress(base64.b64decode('%1')))\n"
+        "try: ReleaseUpgrade().run('%2')\n"
+        "except (RuntimeError,OSError,ValueError,subprocess.SubprocessError) as e: sys.exit(str(e))").arg(packed,stamp);
+    const auto run = QStringLiteral("if [ \"$(id -u)\" = 0 ]; then set --; elif command -v sudo >/dev/null; then set -- sudo --; else set -- doas; fi; "
+        "for py in /usr/bin/python3 /usr/libexec/platform-python; do if [ -x \"$py\" ]; then "
+        "\"$@\" \"$py\" -I -c %1; rc=$?; echo 'Press Enter to close'; read -r line; exit \"$rc\"; fi; done; exit 1").arg(shellQuoteArg(python));
+    const auto launch = QStringLiteral("PATH=/usr/sbin:/usr/bin:/sbin:/bin; export PATH; set -- /bin/sh -c %1; "
+        "if command -v tmux >/dev/null; then exec tmux new-session -s nito-release \"$@\"; "
+        "elif command -v screen >/dev/null; then exec screen -S nito-release \"$@\"; else exec \"$@\"; fi").arg(shellQuoteArg(run));
+    return QStringLiteral("exec /bin/sh -c ") + shellQuoteArg(launch);
+}
+
 SshCommand buildManagedTerminalCommand(const Profile &p,const QString &directory,const QString &script,const QString &controlPath,const QString &cwdNonce) {
     if (p.sftpOnly) return {};
     if (!cwdNonce.isEmpty() && (cwdNonce.size() != 32 || !script.isEmpty()
@@ -153,7 +178,11 @@ QString shellQuoteArg(const QString &a) {
 }
 
 SshCommand buildPortForwardCommand(const Profile &p, const PortForward &forward, const QString &controlPath) {
-    if (p.sftpOnly) return {};
+    return buildDatabaseForward(p,forward,controlPath,QStringLiteral("127.0.0.1"));
+}
+SshCommand buildDatabaseForward(const Profile &p, const PortForward &forward, const QString &controlPath, const QString &remoteHost) {
+    if (p.sftpOnly || !Pg::hostValid(remoteHost) || forward.localPort < 1 || forward.localPort > 65535 || forward.remotePort < 1 || forward.remotePort > 65535) return {};
+    const auto host = remoteHost.contains(':') ? "[" + remoteHost + "]" : remoteHost;
     auto result = buildSshCommand(p);
     auto &command = result.arguments;
     if (command.isEmpty()) return {};
@@ -173,8 +202,8 @@ SshCommand buildPortForwardCommand(const Profile &p, const PortForward &forward,
 #endif
             << "-o" << "PermitLocalCommand=no"
             << "-o" << "ConnectTimeout=15"
-            << "-L" << QString("127.0.0.1:%1:127.0.0.1:%2")
-                            .arg(forward.localPort).arg(forward.remotePort)
+            << "-L" << QString("127.0.0.1:%1:%2:%3")
+                            .arg(forward.localPort).arg(host).arg(forward.remotePort)
             << destination;
     return result;
 }

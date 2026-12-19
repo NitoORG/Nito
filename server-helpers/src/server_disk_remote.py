@@ -35,7 +35,7 @@ GROW = {'ext2': 'resize2fs', 'ext3': 'resize2fs', 'ext4': 'resize2fs', 'xfs': 'x
 CHECK = {'ext2': ('e2fsck', '-n', '-f'), 'ext3': ('e2fsck', '-n', '-f'), 'ext4': ('e2fsck', '-n', '-f'),
          'xfs': ('xfs_repair', '-n'), 'btrfs': ('btrfs', 'check', '--readonly')}
 MOUNTABLE = ('ext2', 'ext3', 'ext4', 'xfs', 'btrfs', 'vfat', 'exfat', 'ntfs', 'f2fs', 'jfs', 'reiserfs', 'udf', 'iso9660')
-SYSTEM_PATHS = ('/', '/boot', '/boot/efi', '/efi', '/usr', '/etc', '/var', '/var/lib', '/var/log', '/root', '/bin', '/sbin',
+SYSTEM_PATHS = ('/', '/boot', '/boot/efi', '/boot/firmware', '/efi', '/usr', '/etc', '/var', '/var/lib', '/var/log', '/root', '/bin', '/sbin',
                 '/lib', '/lib64', '/nix', '/snap')
 RESERVED = ('/', '/bin', '/boot', '/dev', '/etc', '/lib', '/lib64', '/proc', '/root', '/run', '/sbin', '/sys', '/tmp', '/usr', '/var')
 VIRTUAL = ('/dev', '/proc', '/run', '/sys')
@@ -289,7 +289,10 @@ class Disks:
         return output
 
     def listing(self):
-        code, output, error = self.run([self.program('lsblk'), '-P', '-b', '-o', COLUMNS], None, 20)
+        command = [self.program('lsblk'), '-P', '-b', '-o']
+        code, output, error = self.run(command + [COLUMNS + ',PARTUUID'], None, 20)
+        if code != 0:
+            code, output, error = self.run(command + [COLUMNS], None, 20)
         if code != 0:
             fail('A required server program does not work on this server.', 'unsupported', 'lsblk')
         devices = {}
@@ -305,7 +308,7 @@ class Disks:
                 'label': printable(row.get('LABEL', ''), 128), 'uuid': printable(row.get('UUID', ''), 64), 'ro': row.get('RO') == '1',
                 'removable': row.get('RM') == '1', 'rotational': row.get('ROTA') == '1', 'model': printable(row.get('MODEL', ''), 100),
                 'serial': printable(row.get('SERIAL', ''), 100), 'transport': printable(row.get('TRAN', ''), 16),
-                'mounts': [], 'options': '', 'swap': False, 'table': [], 'children': set(), 'uncertain': False, 'mounted_as': None}
+                'partuuid': row.get('PARTUUID', ''), 'mounts': [], 'options': '', 'swap': False, 'table': [], 'children': set(), 'uncertain': False, 'mounted_as': None}
             if len(devices) > MAX_DEVICES:
                 fail('The server response is too large.')
         self.probe(devices)
@@ -353,6 +356,7 @@ class Disks:
                 device = devices[name]
                 device['fs'] = device['fs'] or printable(found.get('TYPE', ''), 32)
                 device['label'] = device['label'] or printable(found.get('LABEL', ''), 128)
+                device['partuuid'] = device['partuuid'] or found.get('PARTUUID', '')
                 device['uuid'] = device['uuid'] or printable(found.get('UUID', ''), 64)
 
     def mounts(self, devices):
@@ -368,7 +372,9 @@ class Disks:
                 continue
             point, source = octal(parts[4]), octal(parts[parts.index('-') + 2])
             mounted.add(point)
-            name = self.kernel(source) or numbers.get(parts[2], '')
+            name = self.kernel(source)
+            if name not in devices:
+                name = numbers.get(parts[2], '')
             if name in devices and point not in devices[name]['mounts'] and len(point) <= 4096:
                 if not devices[name]['mounts']:
                     devices[name]['options'] = printable(parts[5], 200)
@@ -396,7 +402,7 @@ class Disks:
         except UnicodeError:
             return None
 
-    def named(self, spec, devices):
+    def named(self, spec, devices, protected=False):
         key, _, value = spec.partition('=')
         value = value.strip('"\'')
         if key == 'UUID' and value:
@@ -405,6 +411,13 @@ class Disks:
             found = [name for name, device in devices.items() if device['label'] == octal(value)]
         elif key in ('PARTUUID', 'PARTLABEL') and re.fullmatch(r'[A-Za-z0-9_.-]{1,72}', value):
             found = [self.kernel('/dev/disk/by-' + key.lower() + '/' + value)]
+            if key == 'PARTUUID':
+                matches = [name for name, device in devices.items() if device['partuuid'].lower() == value.lower()]
+                if protected and len(matches) > 1:
+                    for name in matches:
+                        devices[name]['uncertain'] = True
+                if found[0] not in devices:
+                    found = matches
         else:
             found = [self.kernel(octal(spec))]
         return found[0] if len(found) == 1 and found[0] in devices else ''
@@ -414,14 +427,15 @@ class Disks:
         for index, line in enumerate(lines or []):
             fields = line.split()
             if len(fields) >= 2 and not fields[0].startswith('#'):
-                name = self.named(fields[0], devices)
+                point = octal(fields[1])
+                name = self.named(fields[0], devices, self.system_mount(point))
                 if name:
-                    result.append((index, name, octal(fields[1]), fields[2] if len(fields) > 2 else ''))
+                    result.append((index, name, point, fields[2] if len(fields) > 2 else ''))
         return result
 
     def system_mount(self, point):
         base = point.rstrip('/')
-        return any(path == point or path.startswith(base + '/') for path in self.important)
+        return any(path == base or path.startswith(base + '/') for path in self.important)
 
     def below(self, devices, name, seen=None):
         seen = set() if seen is None else seen
@@ -528,10 +542,10 @@ class Disks:
         devices, mounted, lines, systems, missing = collected or self.collect()
         shown, identity = [], []
         for device in devices.values():
-            item = {key: value for key, value in device.items() if key not in ('children', 'table', 'grow_kind', 'kernel', 'uncertain', 'mounted_as')}
+            item = {key: value for key, value in device.items() if key not in ('children', 'table', 'grow_kind', 'kernel', 'uncertain', 'mounted_as', 'partuuid')}
             item['startup'] = bool(device['table'])
             shown.append(item)
-            identity.append([device['name'], device['parent'], device['type'], device['size'], device['fs'], device['uuid'],
+            identity.append([device['name'], device['parent'], device['type'], device['size'], device['fs'], device['uuid'], device['partuuid'],
                              device['mounts'], device['swap'], device['table'], device['actions'], device['kernel'], device['serial'],
                              device['model'], device['grow'], device['grow_kind'], device['persist']])
         return {'ok': True, 'user': self.login.get('user', ''), 'devices': shown, 'systems': systems, 'missing': missing,

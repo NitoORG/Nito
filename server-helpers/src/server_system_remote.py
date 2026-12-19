@@ -5,6 +5,7 @@ import glob
 import hashlib
 import ipaddress
 import json
+import math
 import os
 import pwd
 import re
@@ -20,9 +21,13 @@ import time
 MAX_REQUEST = 2 * 1024 * 1024
 MAX_ROWS = 2000
 MAX_LOG_BYTES = 256 * 1024
+PG_MAJORS = (19, 18, 17)
+APT_WAIT_SECONDS = 600
+APT_HOOK_GRACE = 10
+APT_HOOK_FORCE = 5
 LOG_PART = 32 * 1024
 LOG_ID = re.compile(r'[0-9]{1,24}:[0-9]{1,24}:[0-9]{1,24}')
-TOPICS = ('updates', 'firewall', 'services', 'logs', 'swap', 'reboot')
+TOPICS = ('updates', 'firewall', 'logs', 'swap', 'reboot')
 PROGRAM_DIRECTORIES = ('/usr/sbin', '/sbin', '/usr/bin', '/bin')
 JOB_DIRECTORY = 'run/nito-system'
 MANAGERS = (('apt', 'apt-get'), ('dnf', 'dnf'), ('yum', 'yum'), ('microdnf', 'microdnf'), ('tdnf', 'tdnf'), ('zypper', 'zypper'),
@@ -43,14 +48,11 @@ GUARD_SECONDS = 60
 ZONE_NAME = re.compile(r'[A-Za-z0-9_+.-]{1,64}')
 OUT_POLICY = 'nito-out'
 PORT = re.compile(r'([0-9]{1,5})(?:[:-]([0-9]{1,5}))?')
-PROTECTED_UNITS = ('ssh.service', 'sshd.service', 'NetworkManager.service', 'systemd-networkd.service', 'networking.service',
-                   'network.service', 'wicked.service', 'dhcpcd.service', 'dbus.service', 'dbus-broker.service', 'iwd.service',
-                   'wpa_supplicant.service', 'connman.service', 'tailscaled.service', 'cloud-init-local.service')
 LOG_FILES = ('syslog', 'messages', 'auth.log', 'secure', 'kern.log', 'cron', 'cron.log', 'boot.log', 'dmesg', 'mail.log', 'maillog',
              'dpkg.log', 'apt/history.log', 'unattended-upgrades/unattended-upgrades.log', 'dnf.log', 'dnf.rpm.log', 'dnf5.log',
              'yum.log', 'zypper.log', 'zypp/history', 'pacman.log', 'ufw.log', 'firewalld', 'fail2ban.log', 'audit/audit.log',
              'cloud-init.log', 'nginx/error.log', 'nginx/access.log', 'apache2/error.log', 'apache2/access.log', 'httpd/error_log',
-             'httpd/access_log', 'mysql/error.log', 'mariadb/mariadb.log', 'mysqld.log', 'redis/redis-server.log',
+             'httpd/access_log', 'mysql/error.log', 'mariadb/mariadb.log', 'mysqld.log', 'valkey/valkey-server.log', 'valkey/valkey.log',
              'docker.log', 'haproxy.log', 'php-fpm.log')
 LOG_PATTERNS = ('postgresql/*.log', 'php*-fpm.log', 'caddy/*.log')
 FIREWALL_PACKET = re.compile(r'\bIN=\S* OUT=\S*.*\bSRC=')
@@ -70,6 +72,9 @@ class Error(Exception):
 
 def fail(message, code='unsupported', detail=''):
     raise Error(message, code, detail)
+
+def unattended(words):
+    return any(word in ('/usr/bin/unattended-upgrade', '/usr/bin/unattended-upgrades') for word in words[:2])
 
 def encoded(value):
     return json.dumps(value, separators=(',', ':'), ensure_ascii=True).encode()
@@ -287,12 +292,30 @@ class System:
         getattr(self, topic + '_apply')(action, before)
         return state(request)
 
+    def image_system(self):
+        release = self.release()
+        family = set((release.get('ID', '') + ' ' + release.get('ID_LIKE', '')).lower().split())
+        return (bool(family.intersection(('opensuse-microos', 'sle-micro', 'opensuse-aeon', 'opensuse-kalpa')))
+                or os.path.exists(self.path('run/ostree-booted'))
+                or bool(os.statvfs(self.root).f_flag & getattr(os, 'ST_RDONLY', 1)))
+
+    def package_manager(self):
+        if self.image_system():
+            fail('No supported package manager was found on this server.')
+        return self.manager()
+
     def manager(self):
         release = self.release()
         family = (release.get('ID', '') + ' ' + release.get('ID_LIKE', '')).lower().split()
         tools = dict(MANAGERS)
-        if os.path.exists(self.path('run/ostree-booted')) and self.tool('rpm-ostree'):
+        if os.path.exists(self.path('run/ostree-booted')):
+            if not self.tool('rpm-ostree'):
+                fail('No supported package manager was found on this server.')
             return 'rpm-ostree', self.tool('rpm-ostree')
+        if self.image_system():
+            if self.tool('zypper') and self.tool('transactional-update'):
+                return 'zypper', self.tool('zypper')
+            fail('No supported package manager was found on this server.')
         order = [name for name, tool in MANAGERS if any(word in family for word in FAMILIES.get(name, ()))] + [name for name, tool in MANAGERS]
         for name in order:
             if self.tool(tools[name]):
@@ -446,7 +469,7 @@ class System:
 
     def all_commands(self, name, tool):
         if name == 'apt':
-            wait = ['-o', 'DPkg::Lock::Timeout=3600'] if self.waits(name, tool) else []
+            wait = ['-o', 'DPkg::Lock::Timeout=600'] if self.waits(name, tool) else []
             install = [tool, '-y'] + wait + ['-o', 'Dpkg::Options::=--force-confdef', '-o', 'Dpkg::Options::=--force-confold']
             return {'check': [tool] + wait + ['update'], 'install': install + ([] if getattr(self, 'plain_apt', False) else ['--with-new-pkgs']) + ['upgrade']}
         if name == 'dnf':
@@ -477,8 +500,8 @@ class System:
                     'install': [tool, '--update', '--deep', '--newuse', '--ask=n', '--quiet-build=y', '--color=n', '--nospinner', '@world']}
         return {'install': [tool, 'update']}
 
-    def job_folder(self, create=False):
-        folder = self.path(JOB_DIRECTORY)
+    def job_folder(self, create=False, directory=None):
+        folder = self.path(directory or JOB_DIRECTORY)
         if create:
             os.makedirs(folder, mode=0o700, exist_ok=True)
         try:
@@ -511,7 +534,7 @@ class System:
             except OSError:
                 return None
         kind, pid, code, unit = read('kind'), read('pid'), read('exit'), read('unit')
-        if kind is None or kind.decode('ascii', 'replace').strip() not in ('check', 'install', 'security', 'package'):
+        if kind is None or kind.decode('ascii', 'replace').strip() not in ('check', 'install', 'security', 'package', 'install_automatic'):
             return None
         running = code is None and pid is None and time.time() - os.stat(os.path.join(folder, 'kind')).st_mtime < 15
         if code is None and pid is not None and pid.strip().isdigit():
@@ -526,9 +549,21 @@ class System:
             code = read('exit')
         number = int(code) if code is not None and code.strip().lstrip(b'-').isdigit() else (None if running else -1)
         result = {'kind': kind.decode('ascii').strip(), 'running': running, 'exit': number, 'log': printable(read('log', -1) or b'', 6000)}
-        if running and result['kind'] != 'check':
+        stamp = os.stat(os.path.join(folder, 'kind'))
+        result['elapsed'] = max(0, int(time.time() - stamp.st_mtime))
+        activity = read('apt-activity', 1024)
+        if activity:
+            try:
+                current = json.loads(activity)
+                if isinstance(current, dict) and current.pop('generation', None) == stamp.st_mtime_ns:
+                    result['activity'] = current
+            except ValueError:
+                pass
+        if running and 'activity' not in result:
             waiting = self.waiting(folder, int(pid) if pid is not None and pid.strip().isdigit() else 0)
-            if waiting:
+            if waiting and waiting.get('asked'):
+                result['activity'] = dict(waiting, phase='wait')
+            elif waiting and result['kind'] != 'check':
                 result['waiting'] = waiting
         if wanted is not None:
             result['output'] = self.update_log(folder, wanted[0], wanted[1], running)
@@ -557,9 +592,133 @@ class System:
             text, used = text[:-1], used - 1
         return {'id': current, 'offset': offset, 'next': offset + used, 'more': more, 'text': output_text(text)}
 
+    def apt_periodic_command(self, arguments):
+        if not os.path.isfile(self.path('usr/lib/apt/apt.systemd.daily')):
+            return arguments
+        code, output, _ = self.text([self.need('apt-config'), 'shell', 'StateDir', 'Dir::State/d'])
+        fields = shlex.split(output)
+        if code or len(fields) != 1 or not fields[0].startswith('StateDir=/'):
+            fail('The server operation could not be completed safely.', 'uncertain')
+        folder = self.root
+        for part in fields[0][len('StateDir='):].split('/'):
+            if not part:
+                continue
+            if part in ('.', '..'):
+                fail('The server operation could not be completed safely.', 'uncertain')
+            folder = os.path.join(folder, part)
+            info = os.lstat(folder)
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != self.owner or info.st_mode & 0o022:
+                fail('The server operation could not be completed safely.', 'uncertain')
+        lock = os.path.join(folder, 'daily_lock')
+        try:
+            info = os.lstat(lock)
+        except FileNotFoundError:
+            pass
+        else:
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != self.owner or info.st_mode & 0o022 or info.st_nlink != 1:
+                fail('The server operation could not be completed safely.', 'uncertain')
+        jobdir = self.job_folder(True)
+        worker = os.path.join(jobdir, 'apt-worker.py')
+        fd = os.open(worker, os.O_CREAT | os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            stream.write(source_code())
+        launcher = ("import os,runpy,sys;g=runpy.run_path(sys.argv[1],run_name='nito_apt');"
+                    "sys.exit(g['System']({},owner=os.geteuid()).run_apt(os.path.dirname(sys.argv[1]),sys.argv[2],sys.argv[3:]))")
+        return [self.trusted(sys.executable), '-I', '-c', launcher, worker, lock] + arguments
+
+    def apt_blocker(self, mine=0):
+        for path in ('var/lib/dpkg/lock-frontend', 'var/lib/dpkg/lock', 'var/lib/apt/lists/lock', 'var/cache/apt/archives/lock'):
+            pid = self.lock_owner(path, exact=True)
+            if pid and not self.started_by(pid, mine):
+                name, words = self.process(pid)
+                automatic = unattended(words) and self.periodic_upgrade(pid)
+                return {'program': 'unattended-upgrade' if automatic else printable(name, 40), 'pid': pid, 'automatic': automatic}
+        return None
+
+    def run_apt(self, folder, lock, arguments):
+        generation = os.stat(os.path.join(folder, 'kind')).st_mtime_ns
+        previous = None
+        def report(phase, blocker):
+            nonlocal previous
+            info = dict(blocker, phase=phase, generation=generation)
+            if previous == info:
+                return
+            path = os.path.join(folder, 'apt-activity')
+            with open(path + '.tmp', 'wb') as stream:
+                stream.write(encoded(info))
+            os.replace(path + '.tmp', path)
+            action = info.get('hookAction')
+            if action in ('term', 'kill') and (not previous or previous.get('hookAction') != action):
+                print('APT: %s systemctl (PID %d)' % ('SIGTERM' if action == 'term' else 'SIGKILL', info['hookPid']), flush=True)
+            previous = info
+
+        descriptor = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        with os.fdopen(descriptor, 'r+b') as daily:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != self.owner or info.st_mode & 0o022:
+                return 1
+            deadline = time.monotonic() + APT_WAIT_SECONDS
+            acquired = False
+            while True:
+                if not acquired:
+                    try:
+                        fcntl.flock(daily, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        acquired = True
+                    except BlockingIOError:
+                        pass
+                blocker = self.apt_blocker()
+                if acquired and not blocker:
+                    break
+                if blocker and blocker['automatic']:
+                    self.make_room(blocker)
+                report('wait', blocker or {'program': 'APT daily_lock', 'pid': self.lock_owner(lock, exact=True)})
+                if time.monotonic() >= deadline:
+                    print('APT: %s (PID %d)' % (previous['program'], previous['pid']), flush=True)
+                    return 75
+                time.sleep(1 if previous.get('hookPid') else 2)
+            child = subprocess.Popen(arguments, close_fds=True)
+            current = {'program': os.path.basename(arguments[0]), 'pid': child.pid}
+            report('run', current)
+            while True:
+                try:
+                    code = child.wait(timeout=1 if previous.get('hookPid') else 3)
+                    return code if code >= 0 else 128 - code
+                except subprocess.TimeoutExpired:
+                    blocker = self.apt_blocker(child.pid)
+                    if blocker and blocker['automatic']:
+                        self.make_room(blocker)
+                    active = self.lock_owner('var/lib/dpkg/lock-frontend', exact=True)
+                    running = {'program': self.process(active)[0], 'pid': active} if active and self.started_by(active, child.pid) else current
+                    report('wait' if blocker else 'run', blocker or running)
+
+    def package_job(self, manager, kind, arguments, holder=None):
+        folder = self.job_folder(True)
+        with open(os.path.join(folder, 'package-start'), 'a') as gate:
+            try:
+                fcntl.flock(gate, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                fail('An update is already running on this server.', 'refused')
+            if (self.job() or {}).get('running'):
+                fail('An update is already running on this server.', 'refused')
+            if manager != 'apt':
+                return self.start_job(kind, arguments, holder)
+            guarded = self.apt_periodic_command(arguments)
+            supervised = guarded is not arguments
+            arguments = guarded
+            if holder is None:
+                active = self.holder('apt')
+                if active and active['automatic']:
+                    holder = active
+            if holder and (supervised or (kind != 'security' and self.waits('apt', self.need('apt-get')))):
+                holder = dict(holder, native_wait=True)
+            if holder:
+                self.start_job(kind, arguments, holder)
+            else:
+                self.start_job(kind, arguments)
+
     def start_job(self, kind, arguments, holder=None):
         folder = self.job_folder(True)
-        for name in ('kind', 'pid', 'exit', 'exit.tmp', 'log', 'unit', 'run.sh', 'firewalld-new', 'waiting', 'asked'):
+        for name in ('kind', 'pid', 'exit', 'exit.tmp', 'log', 'unit', 'run.sh', 'firewalld-new', 'waiting', 'asked', 'apt-activity', 'apt-activity.tmp'):
             try:
                 os.unlink(os.path.join(folder, name))
             except FileNotFoundError:
@@ -575,16 +734,17 @@ class System:
                          '"$@" >"$d/log" 2>&1 </dev/null; echo $? >"$d/exit.tmp"; mv "$d/exit.tmp" "$d/exit"\n')
         os.chmod(wrapper, 0o700)
         if holder:
-            with open(os.path.join(folder, 'waiting'), 'w', encoding='utf-8') as handle:
-                handle.write('%d %d %s\n' % (holder['pid'], 1 if holder['automatic'] else 0, holder['program']))
-            self.make_room(holder, folder)
+            if not holder.get('native_wait'):
+                with open(os.path.join(folder, 'waiting'), 'w', encoding='utf-8') as handle:
+                    handle.write('%d %d %s\n' % (holder['pid'], 1 if holder['automatic'] else 0, holder['program']))
+            self.make_room(holder)
         launch = [self.need('sh'), wrapper, folder] + arguments
         if any('$' in word or '%' in word for word in launch):
             fail('The server operation could not be completed safely.', 'uncertain')
         environment = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C', 'LANG': 'C', 'HOME': '/root', 'DEBIAN_FRONTEND': 'noninteractive',
                        'APT_LISTCHANGES_FRONTEND': 'none', 'UCF_FORCE_CONFFOLD': '1', 'PAGER': 'cat', 'SYSTEMD_PAGER': 'cat', 'TERM': 'dumb',
                        'ZYPP_LOCK_TIMEOUT': '3600'}
-        if holder and holder['pid']:
+        if holder and holder['pid'] and not holder.get('native_wait'):
             environment['NITO_WAIT_PID'] = str(holder['pid'])
         if holder and holder.get('file'):
             environment['NITO_WAIT_FILE'] = holder['file']
@@ -681,18 +841,18 @@ class System:
             return 'pacman lock'
         return ''
 
-    def lock_owner(self, name):
+    def lock_owner(self, name, exact=False):
         try:
             info = os.stat(self.path(name))
             with open(self.path('proc/locks'), encoding='ascii', errors='replace') as handle:
                 lines = [line.split() for line in handle.read(1 << 20).splitlines()]
         except OSError:
             return 0
-        exact = '%02x:%02x:%d' % (os.major(info.st_dev), os.minor(info.st_dev), info.st_ino)
+        device = '%02x:%02x:%d' % (os.major(info.st_dev), os.minor(info.st_dev), info.st_ino)
         held = [words for words in lines if len(words) >= 6 and words[1] != '->' and words[3] == 'WRITE' and words[4].isdigit()]
-        for wanted in (lambda words: words[5] == exact, lambda words: words[5].rsplit(':', 1)[-1] == str(info.st_ino)):
+        for match_inode in ((False,) if exact else (False, True)):
             for words in held:
-                if wanted(words) and int(words[4]) > 1:
+                if (words[5] == device or (match_inode and words[5].rsplit(':', 1)[-1] == str(info.st_ino))) and int(words[4]) > 1:
                     return int(words[4])
         return 0
 
@@ -741,37 +901,182 @@ class System:
         result = None
         if found:
             program, words = self.process(found)
-            automatic = name == 'apt' and any(os.path.basename(word) == 'unattended-upgrade' for word in words[:3])
+            automatic = name == 'apt' and unattended(words) and self.periodic_upgrade(found)
             result = {'pid': found, 'program': 'unattended-upgrade' if automatic else printable(program, 40) or name, 'automatic': automatic}
         if name == 'pacman' and os.path.exists(self.path('var/lib/pacman/db.lck')):
             result = result or {'pid': 0, 'program': 'pacman', 'automatic': False}
             result['file'] = self.path('var/lib/pacman/db.lck')
         return result
 
-    def make_room(self, holder, folder):
-        if not holder or not holder['automatic'] or holder['pid'] <= 1:
-            return False
-        marker = os.path.join(folder, 'asked')
+    def package_unit(self, pid):
         try:
-            with open(marker, encoding='ascii') as handle:
-                if handle.read(32).strip() == str(holder['pid']):
-                    return True
+            with open(self.path('proc/%d/cgroup' % pid), encoding='ascii', errors='replace') as groups:
+                for line in groups:
+                    unit = re.search(r':/system\.slice/([A-Za-z0-9_][A-Za-z0-9_.@:-]{0,80}\.service)$', line.rstrip())
+                    if unit:
+                        return unit.group(1)
         except OSError:
             pass
-        program, words = self.process(holder['pid'])
-        if not any(os.path.basename(word) == 'unattended-upgrade' for word in words[:3]):
-            return False
+        return ''
+
+    def periodic_upgrade(self, pid):
         try:
-            self.ask(holder['pid'])
-            with open(marker, 'w', encoding='ascii') as handle:
-                handle.write('%d\n' % holder['pid'])
+            if os.stat(self.path('proc/%d' % pid)).st_uid != self.owner:
+                return False
         except OSError:
+            return False
+        unit = self.package_unit(pid)
+        if unit in ('apt-daily.service', 'apt-daily-upgrade.service'):
+            return True
+        if unit and not unit.startswith('nito-system-') and self.tool('systemctl'):
+            try:
+                code, main, _ = self.text([self.tool('systemctl'), 'show', '-p', 'MainPID', '--value', unit], 3)
+                if code == 0 and main.strip() == str(pid):
+                    return True
+            except Error:
+                pass
+        for _ in range(64):
+            if pid <= 1:
+                break
+            _, words = self.process(pid)
+            if '/usr/lib/apt/apt.systemd.daily' in words[:2]:
+                return True
+            try:
+                with open(self.path('proc/%d/stat' % pid), encoding='ascii', errors='replace') as handle:
+                    pid = int(handle.read(1024).rsplit(')', 1)[1].split()[1])
+            except (OSError, ValueError, IndexError):
+                break
+        return False
+
+    def restart_client(self, updater):
+        stack = [(updater, 'updater')]
+        visited, clients = set(), []
+        while stack:
+            parent, role = stack.pop()
+            if parent in visited or len(visited) >= 48:
+                return 0
+            visited.add(parent)
+            tasks = glob.glob(self.path('proc/%d/task/*/children' % parent))
+            if not tasks or len(tasks) > 128:
+                return 0
+            for task in tasks:
+                with open(task, encoding='ascii') as handle:
+                    children = handle.read(4096).split()
+                for child in map(int, children):
+                    proc = self.path('proc/%d' % child)
+                    if os.stat(proc).st_uid != self.owner:
+                        return 0
+                    name, words = self.process(child)
+                    executable = os.path.realpath(os.path.join(proc, 'exe'))
+                    if role == 'updater' and unattended(words) and os.path.samefile(executable, self.path('proc/%d/exe' % updater)):
+                        next_role = 'updater'
+                    elif role == 'updater' and name in ('sh', 'dash', 'bash') and os.path.samefile(executable, self.need(name)):
+                        next_role = 'shell'
+                    elif role in ('updater', 'shell') and '/usr/sbin/needrestart' in words[:2] and os.path.samefile(executable, self.need('perl')):
+                        next_role = 'needrestart'
+                    elif role == 'needrestart' and name == 'systemctl' and os.path.samefile(executable, self.need('systemctl')):
+                        next_role = 'systemctl'
+                        clients.append(child)
+                    else:
+                        return 0
+                    stack.append((child, next_role))
+        return clients[0] if len(clients) == 1 else 0
+
+    def process_start(self, pid):
+        with open(self.path('proc/%d/stat' % pid), encoding='ascii', errors='replace') as handle:
+            return int(handle.read(4096).rsplit(')', 1)[1].split()[19])
+
+    def stop_restart_client(self, updater, client, started, sig):
+        if not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal') or not self.periodic_upgrade(updater):
+            return False
+        fd = os.pidfd_open(client)
+        try:
+            backend = os.open(self.path('var/lib/dpkg/lock'), os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
+            with os.fdopen(backend, 'r+b') as guard:
+                fcntl.lockf(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if (self.lock_owner('var/lib/dpkg/lock-frontend', exact=True) != updater
+                        or not unattended(self.process(updater)[1])
+                        or self.process_start(client) != started or self.restart_client(updater) != client):
+                    return False
+                signal.pidfd_send_signal(fd, sig)
+                return True
+        finally:
+            os.close(fd)
+
+    def make_room(self, holder):
+        if not holder or not holder['automatic'] or holder['pid'] <= 1:
+            return False
+        pid = holder['pid']
+        try:
+            holder['service'] = self.package_unit(pid)
+            identity = '%d %d' % (pid, self.process_start(pid))
+            marker = os.path.join(self.job_folder(True, 'run/nito-system'), 'apt-yield')
+            fd = os.open(marker, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+            with os.fdopen(fd, 'r+', encoding='ascii') as handle:
+                fcntl.flock(handle, fcntl.LOCK_EX)
+                old = handle.read(512)
+                lines = old.splitlines()
+                if not lines or lines[0] != identity:
+                    if not self.ask(pid):
+                        return False
+                    lines = [identity]
+                    old = identity + '\n'
+                    handle.seek(0)
+                    handle.write(old)
+                    handle.truncate()
+                    handle.flush()
+                client = self.restart_client(pid)
+                if client:
+                    started = self.process_start(client)
+                    holder['hookPid'] = client
+                    token = '%d:%d' % (client, started)
+                    now = time.monotonic()
+                    last = lines[1].split() if len(lines) > 1 else []
+                    since, action = (float(last[1]), last[2]) if len(last) == 3 and last[0] == token else (now, 'wait')
+                    sig = signal.SIGTERM if action == 'wait' and now - since >= APT_HOOK_GRACE else None
+                    if action == 'term' and now - since >= APT_HOOK_FORCE:
+                        sig = signal.SIGKILL
+                    if sig and self.stop_restart_client(pid, client, started, sig):
+                        since, action = now, 'term' if sig == signal.SIGTERM else 'kill'
+                    holder['hookAction'] = action
+                    if action == 'wait':
+                        holder['termIn'] = max(0, math.ceil(since + APT_HOOK_GRACE - now))
+                    if action != 'kill':
+                        delay = APT_HOOK_FORCE + (APT_HOOK_GRACE if action == 'wait' else 0)
+                        holder['killIn'] = max(0, math.ceil(since + delay - now))
+                    lines = [identity, '%s %s %s' % (token, since, action)]
+                else:
+                    lines = [identity]
+                data = '\n'.join(lines) + '\n'
+                if data != old:
+                    handle.seek(0)
+                    handle.write(data)
+                    handle.truncate()
+        except BlockingIOError:
+            holder['hookAction'] = 'busy'
+            return False
+        except (OSError, ValueError, IndexError, Error):
             return False
         return True
 
-    @staticmethod
-    def ask(pid):
-        os.kill(pid, signal.SIGTERM)
+    def ask(self, pid):
+        if not hasattr(os, 'pidfd_open') or not hasattr(signal, 'pidfd_send_signal'):
+            return False
+        fd = os.pidfd_open(pid)
+        try:
+            _, words = self.process(pid)
+            if (not unattended(words) or not self.periodic_upgrade(pid)
+                    or self.lock_owner('var/lib/dpkg/lock-frontend', exact=True) != pid
+                    or not os.path.samefile(self.path('proc/%d/exe' % pid), self.need('python3'))):
+                return False
+            with open(self.path('proc/%d/status' % pid), encoding='ascii') as handle:
+                caught = re.search(r'(?m)^SigCgt:\s*([a-fA-F0-9]+)$', handle.read(8192))
+            if not caught or not int(caught.group(1), 16) & (1 << (signal.SIGTERM - 1)):
+                return False
+            signal.pidfd_send_signal(fd, signal.SIGTERM)
+            return True
+        finally:
+            os.close(fd)
 
     def waiting(self, folder, mine):
         holder = None
@@ -796,7 +1101,10 @@ class System:
                 holder = None
         if not holder:
             return None
-        return {'program': holder['program'], 'pid': holder['pid'], 'asked': self.make_room(holder, folder)}
+        if holder['automatic']:
+            self.make_room(holder)
+            return dict(holder, asked=True)
+        return {'program': holder['program'], 'pid': holder['pid'], 'asked': False}
 
     def waits(self, name, tool):
         if name == 'apt':
@@ -809,7 +1117,8 @@ class System:
         job = self.job(request)
         state = {'ok': True, 'topic': 'updates', 'manager': name, 'system': printable(self.release().get('PRETTY_NAME', ''), 120),
                  'job': job, 'can_check': 'check' in self.job_commands(name, tool), 'can_security': 'security' in self.job_commands(name, tool), 'packages': [], 'count': 0, 'security': -1, 'reboot': False, 'reboot_packages': []}
-        if job and not job['running'] and job['exit'] == -1 and self.manager_busy(name):
+        if (job and not job['running'] and job['exit'] == -1 and (name != 'apt' or job['elapsed'] < APT_WAIT_SECONDS)
+                and self.manager_busy(name)):
             job['running'], job['exit'] = True, None
         if job and job['running']:
             return self.sealed(state, name, 'running')
@@ -838,7 +1147,7 @@ class System:
                 space = os.statvfs(self.path(folder))
                 if not space.f_flag & os.ST_RDONLY and space.f_bavail * space.f_frsize < 256 * 1024 * 1024:
                     fail('The package manager reported a problem; nothing was changed.', 'refused', 'Less than 256 MiB free on /' + folder)
-        self.start_job(kind, commands[kind], holder)
+        self.package_job(name, kind, commands[kind], holder)
 
     def firewall_kind(self):
         ufw, firewalld = self.tool('ufw'), self.tool('firewall-cmd')
@@ -868,17 +1177,17 @@ class System:
 
     def firewall_package(self):
         try:
-            name, tool = self.manager()
+            name, tool = self.package_manager()
         except Error:
             return None
         package = FIREWALL_PACKAGES.get(name)
         if not package:
             return None
         if name == 'apt':
-            wait = ['-o', 'DPkg::Lock::Timeout=3600'] if self.waits(name, tool) else []
+            wait = ['-o', 'DPkg::Lock::Timeout=600'] if self.waits(name, tool) else []
             return name, package, [tool, '-y'] + wait + ['install', package]
         commands = {'zypper': [tool, '--non-interactive', 'install', package], 'pacman': [tool, '-S', '--noconfirm', '--needed', package],
-                    'apk': [tool, '--wait', '3600', 'add', package], 'xbps': [tool, '-y', package],
+                    'apk': [tool, '--wait', '3600', 'add', package], 'xbps': [tool, '-S', '-y', package],
                     'emerge': [tool, '--ask=n', '--quiet-build=y', '--color=n', '--nospinner', package]}
         return name, package, commands.get(name, [tool, '-y', 'install', package])
 
@@ -1124,7 +1433,7 @@ class System:
         job = job if job and job['kind'] == 'package' else None
         state = {'ok': True, 'topic': 'firewall', 'kind': 'none', 'zone': '', 'active': False, 'editable': False, 'outgoing': False, 'port': self.port,
                  'rules': [], 'policy': {'in': 'unknown', 'out': 'unknown'}, 'installable': '', 'job': job}
-        state.update(self.guard_state(isinstance(request, dict) and request.get('op') == 'inspect'))
+        state.update(self.guard_state(isinstance(request, dict) and request.get('op') == 'inspect' and not request.get('background')))
         if job and job['running']:
             package = self.firewall_package()
             state['installable'] = package[1] if package else ''
@@ -1186,7 +1495,7 @@ class System:
             holder, busy = self.holder(package[0]), self.manager_busy(package[0])
             if busy and not holder and not self.waits(package[0], package[2][0]):
                 fail('The package manager is busy on this server. Try again later.', 'refused', busy)
-            self.start_job('package', package[2], holder)
+            self.package_job(package[0], 'package', package[2], holder)
             if package[1] == 'firewalld':
                 with open(os.path.join(self.path(JOB_DIRECTORY), 'firewalld-new'), 'w', encoding='ascii') as handle:
                     handle.write('1\n')
@@ -1287,6 +1596,7 @@ class System:
                 if before['policy']['out'] in ('deny', 'reject') and not any(self.replies(kind, rule) for rule in rules):
                     self.changed([ufw, 'allow', 'out', 'proto', 'tcp', 'from', 'any', 'port', str(self.port)])
                 self.changed([ufw, '--force', 'enable'])
+                self.ufw_at_boot()
             else:
                 if not covered:
                     self.changed(self.firewalld_tool(active) + ['--add-port=%d/tcp' % self.port])
@@ -1302,6 +1612,19 @@ class System:
                 self.changed([ufw, 'disable'])
             else:
                 self.changed([self.need('systemctl'), 'disable', '--now', 'firewalld.service'])
+
+    def ufw_at_boot(self):
+        init = self.init_system()
+        if init == 'systemd':
+            systemctl = self.tool('systemctl')
+            if self.text([systemctl, 'is-enabled', 'ufw.service'])[1].strip() == 'disabled':
+                self.changed([systemctl, 'enable', 'ufw.service'])
+        elif init == 'openrc':
+            if os.path.isfile(self.path('etc/init.d/ufw')) and not glob.glob(self.path('etc/runlevels/*/ufw')):
+                self.changed([self.tool('rc-update'), 'add', 'ufw', 'default'])
+        elif init == 'runit':
+            if os.path.isfile(self.path('etc/sv/ufw/run')) and not os.path.lexists(self.path('var/service/ufw')):
+                self.runit_link('ufw')
 
     def connection_zones(self, active):
         ip = self.tool('ip')
@@ -1338,60 +1661,35 @@ class System:
             self.changed([self.need('firewall-cmd')] + target + [option])
         self.changed(self.firewalld_tool(active) + target + [option])
 
-    def services_state(self, request=None):
-        systemctl = self.tool('systemctl')
-        if not systemctl or not os.path.isdir(self.path('run/systemd/system')):
-            fail('This server does not use systemd, so its services cannot be managed here.')
-        code, listed = self.working([systemctl, 'list-units', '--type=service', '--all', '--no-legend', '--no-pager', '--plain'])
-        code, files = self.working([systemctl, 'list-unit-files', '--type=service', '--no-legend', '--no-pager'])
-        startup = {}
-        for line in files.splitlines():
-            cells = line.split()
-            if len(cells) >= 2 and UNIT.fullmatch(cells[0]) and '@.' not in cells[0]:
-                startup[cells[0]] = printable(cells[1], 30)
-        units = {}
-        for line in listed.splitlines():
-            cells = line.split(None, 4)
-            if len(cells) >= 4 and UNIT.fullmatch(cells[0]) and cells[1] != 'not-found':
-                units[cells[0]] = {'active': printable(cells[2], 30), 'sub': printable(cells[3], 30),
-                                   'description': printable(cells[4], 200) if len(cells) > 4 else ''}
-        code, shown, error = self.text([systemctl, 'show', '--type=service', '--all', '-p', 'Id', '-p', 'CanReload', '--', '*'])
-        reloads = {block.get('Id') for block in (dict(line.split('=', 1) for line in part.splitlines() if '=' in line)
-                                                 for part in shown.split('\n\n')) if block.get('CanReload') == 'yes'} if code == 0 else set()
-        services = []
-        for name in sorted(set(units) | set(startup)):
-            unit = units.get(name, {'active': 'inactive', 'sub': 'dead', 'description': ''})
-            status = ('failed' if unit['active'] == 'failed' else 'exited' if unit['active'] == 'active' and unit['sub'] == 'exited'
-                      else 'running' if unit['active'] in ('active', 'activating', 'reloading') else 'stopped')
-            services.append({'name': name, 'status': status, 'sub': unit['sub'], 'startup': startup.get(name, ''),
-                             'description': unit['description'], 'protected': name in PROTECTED_UNITS or name.startswith('systemd-'),
-                             'reload': status == 'running' and name in reloads})
-        services.sort(key=lambda item: (item['status'] != 'failed', item['status'] not in ('running', 'exited'), item['name'].lower()))
-        state = {'ok': True, 'topic': 'services', 'services': services[:MAX_ROWS]}
-        wanted = (request or {}).get('detail')
-        if isinstance(wanted, str) and (wanted in units or wanted in startup):
-            lines = self.text([systemctl, 'status', '--no-pager', '--lines=0', '--', wanted])[1].splitlines()[:14]
-            if self.tool('journalctl'):
-                lines += [''] + self.text([self.tool('journalctl'), '--no-pager', '-q', '-o', 'short-iso', '-n', '15', '-u', wanted], 40)[1].splitlines()
-            state['detail'] = {'name': wanted, 'text': '\n'.join(printable(line, 400) for line in lines)}
-        if (request or {}).get('timers') is True:
-            code, shown, error = self.text([systemctl, 'list-timers', '--all', '--no-pager', '--full'], 30)
-            if code == 0:
-                state['timers'] = '\n'.join(printable(line, 400) for line in shown.splitlines()[:MAX_ROWS + 10])
-            else:
-                state['timers_error'] = '\n'.join(printable(error or shown or 'exit %d' % code, 2000).splitlines()[:3])[:300]
-        return self.sealed(state, 'services')
+    def init_system(self):
+        if self.tool('systemctl') and os.path.isdir(self.path('run/systemd/system')):
+            return 'systemd'
+        if self.tool('rc-service') and self.tool('rc-update') and os.path.isdir(self.path('etc/init.d')) and os.path.isdir(self.path('run/openrc')):
+            return 'openrc'
+        if self.tool('sv') and os.path.isdir(self.path('etc/sv')) and os.path.isdir(self.path('var/service')):
+            return 'runit'
+        return ''
 
-    def services_apply(self, action, before):
-        operation, name = action['kind'], action.get('name')
-        known = {item['name']: item for item in before['services']}
-        if operation not in ('start', 'stop', 'restart', 'reload', 'enable', 'disable') or not isinstance(name, str) or name not in known:
-            fail('The server management request is invalid.')
-        if operation == 'reload' and not known[name]['reload']:
-            fail('This service cannot reload its configuration.', 'blocked')
-        if known[name]['protected'] and (operation in ('stop', 'disable') or name not in ('ssh.service', 'sshd.service')):
-            fail('This service is needed for this connection and cannot be stopped or disabled.', 'blocked')
-        self.changed([self.tool('systemctl'), operation, '--', name], 70)
+    def runit_link(self, name):
+        link = self.path('var/service/' + name)
+        if not os.path.lexists(link):
+            os.symlink(self.path('etc/sv/' + name), link)
+        self.runit_wait(link)
+
+    @staticmethod
+    def runit_wait(link):
+        for wait in range(120):
+            try:
+                fd = os.open(os.path.join(link, 'supervise', 'ok'), os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+                try:
+                    if stat.S_ISFIFO(os.fstat(fd).st_mode):
+                        return
+                finally:
+                    os.close(fd)
+            except OSError:
+                pass
+            time.sleep(0.1)
+        fail('A server command timed out.', 'timeout', os.path.basename(link))
 
     def log_tail(self, name):
         base = os.path.realpath(self.path('var/log'))
@@ -1735,6 +2033,7 @@ class System:
                 self.swap_create(path, size, before['system'], True)
                 self.changed([self.need('swapon')] + priority + [path], self.swap_time(30))
             active = True
+            self.swap_at_boot()
             if previous is None:
                 self.swap_table(before['path'], True)
         except (Error, OSError):
@@ -1754,6 +2053,11 @@ class System:
                 os.unlink(kept)
         except OSError:
             pass
+
+    def swap_at_boot(self):
+        if (self.init_system() == 'openrc' and os.path.isfile(self.path('etc/init.d/swap'))
+                and not glob.glob(self.path('etc/runlevels/*/swap'))):
+            self.changed([self.tool('rc-update'), 'add', 'swap', 'boot'], 30)
 
     def swap_line(self, name):
         ours = [entry for entry in self.swap_lines(self.path('etc/fstab')) if entry.split()[:1] == [name] and entry.split()[2:3] in ([], ['swap'])]

@@ -31,6 +31,7 @@ MAC = re.compile(r'[0-9a-f]{2}(:[0-9a-f]{2}){5}')
 EDITABLE_KINDS = ('', 'vlan', 'bond', 'bridge', 'dummy', 'macvlan', 'team')
 MTU_PROPERTY = {'ethernet': '802-3-ethernet.mtu', 'wifi': '802-11-wireless.mtu'}
 DNS_LIMIT = 3
+RESOLVED = 'etc/systemd/resolved.conf.d/90-nito.conf'
 SEARCH_LIMIT = 6
 RATE_SECONDS = 0.3
 HOSTNAME = re.compile(r'(?=.{1,64}$)[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*')
@@ -572,6 +573,90 @@ class Network:
                 return True
         return False
 
+    def global_dns(self, servers=None):
+        nm = 'org.freedesktop.NetworkManager'
+        bus = self.find('busctl')
+        if not bus:
+            return None
+        args = [bus, '--system', '--timeout=5s']
+        prop = [nm, '/org/freedesktop/NetworkManager', nm, 'GlobalDnsConfiguration']
+        domains = ['a{sv}', '1', 'domains', 'a{sv}', '1', '*', 'a{sv}', '1', 'servers', 'as']
+        if servers is not None:
+            value = domains + [str(len(servers))] + servers if servers else ['a{sv}', '0']
+            return args + ['set-property'] + prop + value
+        try:
+            code, out, _ = self.text(args + ['get-property'] + prop, 6)
+            if code:
+                return None
+            fields = shlex.split(out)
+        except (Error, OSError, ValueError):
+            return None
+        if fields in (['a{sv}', '0'], ['a{sv}', '1', 'domains', 'a{sv}', '0']):
+            return []
+        values = fields[11:]
+        if (0 < len(values) <= DNS_LIMIT and fields[:11] == domains + [str(len(values))]
+                and all(address_of(v) and str(address_of(v)) == v for v in values)):
+            nm = self.find('NetworkManager')
+            if nm:
+                code, text, _ = self.text([nm, '--print-config'])
+                if not code and '[global-dns' not in text:
+                    return values
+
+    @staticmethod
+    def override(servers):
+        return '[Resolve]\nDNS=' + ' '.join(servers) + '\nDomains=~.\n'
+
+    def resolved_dns(self, output):
+        if not all(self.find(name) for name in ('systemctl', 'install', 'rm')):
+            return None
+        try:
+            if not os.path.isdir(self.path('etc/systemd')) or self.text(
+                    [self.program('systemctl'), 'is-active', '--quiet', 'systemd-resolved.service'], 5)[0]:
+                return None
+            for name in ('etc/systemd', os.path.dirname(RESOLVED), RESOLVED):
+                path = self.path(name)
+                if not os.path.lexists(path):
+                    break
+                info = os.lstat(path)
+                regular = stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+                if (info.st_uid != self.owner or info.st_mode & 0o022 or
+                        not (regular if name == RESOLVED else stat.S_ISDIR(info.st_mode))):
+                    return None
+            code, domains, _ = self.text([self.program('resolvectl'), 'domain'], 5)
+            if code or any('~.' in row.split() for row in domains.splitlines() if row.startswith('Link ')):
+                return None
+            servers = next(row.split()[1:] for row in output.splitlines() if row.startswith('Global:'))
+            routes = next(row.split()[1:] for row in domains.splitlines() if row.startswith('Global:'))
+            if not os.path.lexists(self.path(RESOLVED)):
+                return [] if not servers and '~.' not in routes else None
+            if (0 < len(servers) <= DNS_LIMIT and '~.' in routes and all(address_of(v) for v in servers)
+                    and self.read(RESOLVED) == self.override(servers)):
+                return servers
+        except (Error, OSError, StopIteration):
+            return None
+
+    def resolved_change(self, servers, key):
+        path = self.path(RESOLVED)
+        if servers:
+            self.keep(key, self.override(servers))
+            change = [self.program('install'), '-D', '-m', '0644', os.path.join(self.folder(), key), path]
+        else:
+            change = [self.program('rm'), '-f', path]
+        return [change, [self.program('systemctl'), 'restart', 'systemd-resolved.service']]
+
+    def verify_dns(self, servers, resolved):
+        for _ in range(10):
+            if resolved:
+                code, out, _ = self.text([self.program('resolvectl'), 'dns'], 5)
+                if not code and self.resolved_dns(out) == servers and any(address_of(v) for v in out.split()):
+                    return
+            else:
+                active = re.findall(r'(?m)^nameserver[ \t]+(\S+)', self.read('etc/resolv.conf'))
+                if active and (not servers or active == servers) and self.global_dns() == servers:
+                    return
+            time.sleep(0.1)
+        fail('The server did not accept the change.', 'refused')
+
     def dns(self, cards, routes, running, editable):
         target = self.path('etc/resolv.conf')
         content = self.read('etc/resolv.conf')
@@ -584,6 +669,8 @@ class Network:
                 search = [printable(word, 64) for word in words[1:8]]
         result = {'servers': servers, 'search': search, 'source': '', 'editable': False, 'automatic': False, 'card': '', 'limit': DNS_LIMIT}
         stub = bool(servers) and all(address_of(server).is_loopback for server in servers)
+        ordered = sorted(self.defaults(routes, 4) + self.defaults(routes, 6), key=self.metric)
+        first = cards.get(ordered[0]['dev']) if ordered else None
         resolvectl = self.find('resolvectl') if stub else None
         if resolvectl:
             code, output, error = self.text([resolvectl, 'dns'])
@@ -595,11 +682,21 @@ class Network:
                         listed.append(str(found))
             if listed:
                 result['servers'], result['source'] = listed, 'systemd-resolved'
-        ordered = sorted(self.defaults(routes, 4) + self.defaults(routes, 6), key=self.metric)
-        first = cards.get(ordered[0]['dev']) if ordered else None
+                if servers == ['127.0.0.53'] and os.path.realpath(target) == self.path('run/systemd/resolve/stub-resolv.conf'):
+                    override = self.resolved_dns(output)
+                    if override is not None:
+                        result['global'] = override
+                        if running and not override and first and first['uuid']:
+                            result.update(editable=editable, automatic=True, card=first['name'])
+                        return result
         if running:
             result['source'] = 'NetworkManager'
-            if first and first['uuid']:
+            direct = (content.startswith('# Generated by NetworkManager') and bool(servers) and not stub
+                      and self.find('NetworkManager') and self.find('busctl'))
+            override = self.global_dns() if direct else None
+            if override is not None and (not override or override == servers):
+                result['global'] = override
+            if first and first['uuid'] and not override and (not direct or override is not None):
                 result.update({'editable': editable, 'automatic': True, 'card': first['name']})
         elif not result['source']:
             try:
@@ -683,6 +780,9 @@ class Network:
         return {'cards': cards, 'routes': routes, 'session': session, 'pending': pending, 'editable': editable,
                 'dns': self.dns(cards, routes, running, editable)}
 
+    def inspect(self, request):
+        return self.state(consume=not request.get('background'), rates=True)
+
     def state(self, collected=None, consume=False, rates=False):
         collected = collected or self.collect()
         shown, identity = [], []
@@ -700,6 +800,8 @@ class Network:
                   'reason': '', 'hostname': host, 'ping': bool(self.find('ping')),
                   'session': {'card': session['card'], 'address': str(self.server), 'client': str(self.client)} if session else {},
                   'snapshot': hashlib.sha256(encoded([identity, dns, bool(session), host])).hexdigest()}
+        if os.path.isdir(self.path('etc/nito-wireguard')) and os.path.isfile(self.path('etc/systemd/system/nito-wireguard.service')):
+            result['wireguard'] = True
         if not session:
             result['reason'] = 'Nito cannot tell which network card carries this SSH connection, so nothing can be changed here.'
         result.update(self.guard_state(consume))
@@ -1219,22 +1321,31 @@ class Network:
 
     def change_dns(self, action, collected):
         dns, wanted = collected['dns'], action.get('servers')
-        if not dns['editable']:
+        wide = action['kind'] == 'global_dns'
+        if not ('global' in dns if wide else dns['editable']):
             fail('This action is not available on this server.', 'blocked')
-        if not isinstance(wanted, list) or len(wanted) > DNS_LIMIT or (not wanted and not dns['automatic']):
+        if not isinstance(wanted, list) or len(wanted) > DNS_LIMIT or (not wanted and not wide and not dns['automatic']):
             fail('The DNS servers are not valid.', 'invalid')
         servers = []
         for word in wanted:
             found = address_of(word) if isinstance(word, str) and '%' not in word else None
-            if not found or found.is_unspecified or found.is_multicast or str(found) in servers:
+            if (not found or found.is_unspecified or found.is_multicast or str(found) in servers
+                    or (wide and (found.is_loopback or found.is_link_local or str(found) == '255.255.255.255'))):
                 fail('The DNS servers are not valid.', 'invalid')
             servers.append(str(found))
         action['servers'] = servers
+        if wide:
+            resolved = dns['source'] == 'systemd-resolved'
+            if set(action) != {'kind', 'servers'} or servers == dns['global'] or (not resolved and self.global_dns() != dns['global']):
+                fail('This action is not available on this server.', 'blocked')
+            if resolved:
+                return self.resolved_change(servers, 'dns-new'), self.resolved_change(dns['global'], 'dns-old')
+            return [self.global_dns(servers)], [self.global_dns(dns['global'])]
         search = action.get('search')
         if search is not None and (not isinstance(search, list) or len(search) > SEARCH_LIMIT or len(set(map(str, search))) != len(search)
                                    or any(not isinstance(word, str) or not DOMAIN.fullmatch(word) for word in search)):
             fail('The search domains are not valid.', 'invalid')
-        if dns['source'] == 'NetworkManager':
+        if dns['source'] == 'NetworkManager' or dns['card']:
             card = collected['cards'][dns['card']]
             nmcli, names = self.program('nmcli'), []
             for family in (4, 6):
@@ -1287,9 +1398,9 @@ class Network:
         if not collected['editable']:
             fail('This action is not available on this server.', 'blocked')
         ip, kind = self.program('ip'), action.get('kind')
-        card = collected['cards'].get(action.get('card')) if kind not in ('dns', 'hostname') else None
-        if (kind not in ('address_add', 'address_remove', 'link', 'mtu', 'gateway', 'dns', 'route_add', 'route_remove', 'method', 'hostname')
-                or (kind not in ('dns', 'hostname') and not card)):
+        host = kind in ('dns', 'global_dns', 'hostname')
+        card = None if host else collected['cards'].get(action.get('card'))
+        if not host and (not card or kind not in ('address_add', 'address_remove', 'link', 'mtu', 'gateway', 'route_add', 'route_remove', 'method')):
             fail('The server management request is invalid.', 'invalid')
         if kind == 'hostname':
             return self.change_hostname(action)
@@ -1359,6 +1470,8 @@ class Network:
             saved = True
         else:
             commands, undo = self.change_dns(action, collected)
+            if kind == 'global_dns':
+                after = lambda: self.verify_dns(action['servers'], collected['dns']['source'] == 'systemd-resolved')
             saved = True
         if not all(commands) or not all(undo):
             fail('This action is not available on this server.', 'blocked')
@@ -1413,7 +1526,7 @@ def main():
             elif request['op'] in ('apply', 'confirm', 'test'):
                 response = {'apply': network.apply, 'confirm': network.confirm, 'test': network.test}[request['op']](*([request] if request['op'] != 'confirm' else []))
             else:
-                response = network.state(consume=True, rates=True)
+                response = network.inspect(request)
     except Error as error:
         response = {'ok': False, 'error': str(error), 'code': error.code, 'detail': error.detail}
         if network is not None and error.code in ('refused', 'changed', 'blocked', 'invalid', 'timeout'):

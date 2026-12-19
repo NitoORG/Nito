@@ -1,34 +1,47 @@
 # Manage server helpers
 
-These are the scripts Nito sends to a server when you use the Dashboard
-right-click menu **Manage server**, with their comments removed
-([`research-tests/publication_strip.py`](../research-tests/publication_strip.py)).
-`Nito -helpers <folder>` writes the scripts inside your Nito byte for byte, and
-[`research-tests/verify_helpers.py`](../research-tests/verify_helpers.py) shows that they are the
-same code as here and pass these tests. Nito uploads the script over the existing SSH
-connection, runs it with the server's own fixed-path Python 3, sends one JSON request
-on standard input and reads one JSON reply. Nothing is installed or left behind.
+Nito 1.07.58 includes 14 Python files for Manage server. The files in
+[`src/`](src/) are published with Python comments removed. The
+[comparison tool](../research-tests/verify_helpers.py) checks them against
+the original resources exported by `Nito -helpers`.
 
-| Script | Window |
+| Script | Purpose |
 | --- | --- |
-| `src/server_key_remote.py` | SSH Key: install, renew and remove keys, with a login test before anything is removed |
-| `src/server_users_remote.py` | Users: accounts, groups, passwords and SSH access |
-| `src/server_disk_remote.py` | Disks |
-| `src/server_network_remote.py` | Network: addresses, gateway, DNS, MTU and routes. The helper protects the SSH connection. |
-| `src/server_system_remote.py` | Updates, Firewall, Services, Logs, Swap and Reboot |
-| `src/server_sudo_remote.py` | The offer to install sudo when the login account has no sudo or doas |
+| `server_disk_remote.py` | Disks and storage |
+| `server_key_remote.py` | SSH keys, login checks and SSH access |
+| `server_mail_remote.py` | Postfix, Dovecot, domains and mailboxes |
+| `server_network_remote.py` | Addresses, gateways, DNS, MTU and routes |
+| `server_nginx_remote.py` | Websites, reverse proxies and certificates |
+| `server_postgresql_remote.py` | PostgreSQL and Valkey setup, logins and SSH forwarding |
+| `server_services_remote.py` | System services |
+| `server_site_remote.py` | Site-to-site VPN |
+| `server_sudo_remote.py` | sudo setup |
+| `server_system_remote.py` | Shared system operations, packages, firewall, logs, swap and reboot |
+| `server_updates_remote.py` | Software updates, schedules and release upgrades |
+| `server_users_remote.py` | Accounts, groups, passwords and SSH access |
+| `server_vpn_remote.py` | Shared VPN functions |
+| `server_wireguard_remote.py` | WireGuard setup and peers |
 
-Rules these scripts follow (and the tests check):
+Nito sends the code for the selected operation over SSH. It combines the
+system library with the web, mail, database, service, update and VPN helpers.
+Both VPN helpers also use the VPN library. Database setup includes the SSH
+key helper. The export contains each original file separately.
 
-- every request first tests that the function can work on this server; a change is
-  made only after that test passed;
-- only the server's own tools are used (package manager, `ufw`/`firewalld`/`nftables`,
-  `systemctl`, `journalctl`, shadow-utils), never `shell=True` or `os.system`;
-- the account Nito is logged in with, root and the SSH connection are protected,
-  so you cannot lock yourself out.
+## Check the helpers
 
-Run the tests (no root and no real server needed):
+For a quick comparison on Windows, Linux or macOS, run `python3 verify.py --nito "/path/to/Nito"`
+from the repository root. On Windows use `py -3` in place of `python3`.
+The quick comparison checks both the exported bytes and the published code.
+
+For the full suite on Linux, run these commands as an ordinary user.
+Install OpenSSH client and server tools, OpenSSL and util-linux to include
+the tests that use them. One account test requires root and otherwise skips.
 
 ```sh
-python3 -m unittest discover -s tests -p 'test_*.py'
+python3 verify.py --full
+python3 verify.py --nito "/path/to/Nito" --full
 ```
+
+The first command tests the published files. The second checks the embedded
+files and runs the same tests on a matching export. Neither command needs
+access to a remote server. See the [verification guide](../research-tests/README.md).

@@ -128,7 +128,10 @@ void encryptBlocks(const Root &root,const Prepared &prepared,const std::vector<R
         for(std::uint32_t j=0;j<stripe.parity;++j) {
             const auto &data=shards[stripe.data+j];auto context=parityContext(root,g,j);append(context,data);Digest digest{},mac{};
             require(FormatCrypto::sha3(context,digest),Error::Crypto);context=parityContext(root,g,j);append(context,digest);
-            require(FormatCrypto::hmac(key.parity(),context,mac),Error::Crypto);Bytes slot=data;append(slot,digest);append(slot,mac);
+            require(FormatCrypto::hmac(key.parity(),context,mac),Error::Crypto);
+            Bytes slot;
+            slot.reserve(data.size()+digest.size()+mac.size());
+            append(slot,data);append(slot,digest);append(slot,mac);
             write(target,stripe.positions[j],slot,control);
         }
         done+=completed;progress(control,Stage::Encrypting,done,root.layout.decoded);

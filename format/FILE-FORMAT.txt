@@ -238,6 +238,13 @@ Geen dubbele combinatie (type,id). Toegelaten types worden bovendien door
 purpose beperkt. Gegevens binnen een record gebruiken de bestaande strenge
 itemparsers, geen uitvoerbare code of willekeurige bestandsverwijzingen.
 
+Type 2 kan bij een dashboardexport (purpose 1) de groep 'postgresql' bevatten.
+De id en naam zijn 'postgresql'. Het JSON-object bevat per SSH-profiel-id de
+verbindingsnaam, SSH-host, SSH-poort, SSH-gebruiker, lokale databasepoort,
+databasenaam, gebruikersnaam en wachtwoord. Het veld pending is hier altijd
+false. Import controleert de identiteit van het doelprofiel. De groep bevat
+geen database-inhoud. Lokaal staan de gegevens in het record 'preferences'.
+
 Type 12 bestaat alleen bij purpose 1: id = de 32 hexadecimale tekens van het script,
 naam = de scriptnaam (NFC) of 'Script' wanneer die geen geldige recordnaam is,
 gegevens = de canonieke bibliotheekcodering ('NITOSCRIPTS1') van precies dat ene

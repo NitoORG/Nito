@@ -187,6 +187,63 @@ class DiskRemoteTests(unittest.TestCase):
         self.assertNotEqual(later['sdb1']['total'], devices['sdb1']['total'])
         self.assertEqual(changed['snapshot'], state['snapshot'])
 
+    def test_pi_firmware_and_root_alias(self):
+        server = self.server
+        server.devices += [disk('mmcblk0', 32), part('mmcblk0p1', 'mmcblk0', 0, 1, 'vfat', 'ABCD-1234'),
+                           part('mmcblk0p2', 'mmcblk0', 1, 31, 'ext4', 'AAAA-2222')]
+        server.mounted = [('mmcblk0p2', '/', 'ext4'), ('mmcblk0p1', '/boot/firmware', 'vfat')]
+        server.fstab('PARTUUID=fa1122aa-01 /boot/firmware vfat defaults 0 2\n')
+        server.publish()
+        link = server.root / 'dev/disk/by-partuuid/fa1122aa-01'
+        link.parent.mkdir(parents=True)
+        link.symlink_to('../../mmcblk0p1')
+        info = server.root / 'proc/self/mountinfo'
+        info.write_text(info.read_text().replace('/dev/mmcblk0p2', '/dev/root'))
+        devices = server.state()[1]
+        self.assertTrue(all(devices[name]['system'] for name in ('mmcblk0', 'mmcblk0p1', 'mmcblk0p2')))
+        self.assertEqual(devices['mmcblk0p2']['mounts'], ['/'])
+        self.assertNotIn('partuuid', devices['mmcblk0p1'])
+        for action in ('startup', 'unmount'):
+            server.refused(self, {'kind': action, 'device': 'mmcblk0p1', 'enable': False}, 'blocked')
+        server.mounted.pop()
+        server.publish()
+        server.refused(self, {'kind': 'format', 'device': 'mmcblk0p1', 'system': 'ext4'}, 'blocked')
+        self.assertIn('format', server.state()[1]['sdb2']['actions'])
+
+    def test_firmware_without_udev_and_legacy_lsblk(self):
+        server = self.server
+        server.mounted = [item for item in server.mounted if item[0] != 'sda1']
+        server.publish()
+        server.fstab('PARTUUID=AB123456-01 /boot/firmware/ vfat defaults 0 2\n')
+        run = server.run
+        def query(args, data, timeout):
+            if args[-1].endswith(',PARTUUID'):
+                code, rows, error = run(args, data, timeout)
+                return code, rows.replace(b'KNAME="sda1"', b'KNAME="sda1" PARTUUID="ab123456-01"'), error
+            return run(args, data, timeout)
+        server.run = query
+        self.assertTrue(server.state()[1]['sda1']['system'])
+        server.refused(self, {'kind': 'format', 'device': 'sda1', 'system': 'ext4'}, 'blocked')
+        server.run = lambda args, data, timeout: (1, b'', b'unknown column') if args[-1].endswith(',PARTUUID') else run(args, data, timeout)
+        server.fstab('UUID=AAAA-0001 /boot/firmware vfat defaults 0 2\n')
+        self.assertTrue(server.state()[1]['sda1']['system'])
+        self.assertIn('format', server.state()[1]['sdb2']['actions'])
+
+    def test_ambiguous_boot_partition(self):
+        server = Server(tempfile.mkdtemp(dir=self.folder.name), tools=TOOLS + ('blkid',))
+        server.mounted = [item for item in server.mounted if item[0] != 'sda1']
+        server.publish()
+        server.fstab('PARTUUID=fa1122aa-01 /boot/firmware vfat defaults 0 2\n')
+        rows = [b'/dev/sda1: PARTUUID="fa1122aa-01"']
+        run = server.run
+        server.run = lambda args, data=None, timeout=20: ((0, b'\n'.join(rows), b'') if os.path.basename(args[0]) == 'blkid'
+                                                          else run(args, data, timeout))
+        self.assertTrue(server.state()[1]['sda1']['system'])
+        self.assertIn('format', server.state()[1]['sdb2']['actions'])
+        rows.append(b'/dev/sdb2: PARTUUID="fa1122aa-01"')
+        for name in ('sda1', 'sdb2'):
+            server.refused(self, {'kind': 'format', 'device': name, 'system': 'ext4'}, 'blocked')
+
     def test_missing_programs_remove_their_actions(self):
         server = Server(tempfile.mkdtemp(dir=self.folder.name), tools=('lsblk', 'mount', 'umount', 'mkfs.ext4'))
         state, devices = server.state()

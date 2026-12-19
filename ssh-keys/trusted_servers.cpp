@@ -938,6 +938,24 @@ bool TrustedServers::canImportData(const QString &root, const QByteArray &data, 
     return parseBackup(data, servers, error) && (normalized.isEmpty() || flushRuntime(error, normalized))
         && folder.open(root, false, error) && importPlan(folder, servers, needed, error);
 }
+static bool appendServers(QMap<QString,QByteArray> &files, const QVector<Server> &needed, QString *error) {
+    ServerNames names; if (!readNames(files,names,error)) return false;
+    for (const auto &server : needed) {
+        if (!assignName(names,server.id,server.name,error)) return false;
+        files.insert("trusted-servers/" + server.id + ".known_hosts",server.bytes);
+    }
+    files.insert("trusted-server-names",encodeNames(names));
+    return true;
+}
+bool TrustedServers::stageImport(const QString &root, ManagedFiles::Data &target, const QByteArray &data, QString *error) {
+    const QMutexLocker locker(&storageMutex);
+    QVector<Server> servers,needed; Folder folder;
+    const auto normalized=BrowserPreferences::normalizedSshDirectory(root);
+    if (!parseBackup(data,servers,error) || (!normalized.isEmpty() && !flushRuntime(error,normalized))) return false;
+    folder.managed=true; folder.available=true; folder.protectedFiles=target;
+    if (!importPlan(folder,servers,needed,error)) return false;
+    return needed.isEmpty() || appendServers(target.files,needed,error);
+}
 bool TrustedServers::importData(const QByteArray &data, QString *error) { return importData(activeRoot(), data, error); }
 bool TrustedServers::importData(const QString &root, const QByteArray &data, QString *error) {
     if (error) error->clear();
@@ -948,12 +966,7 @@ bool TrustedServers::importData(const QString &root, const QByteArray &data, QSt
         || !folder.open(root, true, error) || !importPlan(folder, servers, needed, error)) return false;
     if (folder.managed) {
         auto files = folder.protectedFiles.files;
-        ServerNames names; if (!readNames(files,names,error)) return false;
-        for (const auto &server : needed) {
-            if (!assignName(names,server.id,server.name,error)) return false;
-            files.insert("trusted-servers/" + server.id + ".known_hosts",server.bytes);
-        }
-        files.insert("trusted-server-names",encodeNames(names));
+        if (!appendServers(files,needed,error)) return false;
         return ManagedFiles::save(root, folder.protectedFiles, files, error);
     }
     struct Pending { QString staged, target; QByteArray bytes; bool published = false; };

@@ -229,6 +229,8 @@ class UsersTest(unittest.TestCase):
         for name in ('adduser', 'deluser', 'addgroup', 'delgroup'):
             server.write('bin/' + name, '')
         self.assertEqual(self.refused('unsupported', server.users.state).detail, 'useradd, usermod, userdel, groupadd, groupdel')
+        server.write('bin/apk', '')
+        self.assertEqual(self.refused('unsupported', server.users.state).detail, 'useradd, usermod, userdel, groupadd, groupdel (apk add shadow)')
         untrusted = self.server()
         untrusted.users.trusted = lambda path: REMOTE.fail('unsafe') if path.endswith('/usermod') else path
         self.assertEqual(self.refused('unsupported', untrusted.users.state).detail, 'usermod')

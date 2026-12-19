@@ -91,7 +91,7 @@ No new purpose, record type, reader fallback or format migration is implicit.
 `FileFormat5::Source::read` must fill the requested range and return `true`
 only when that entire range was read. The core can salvage readable sectors
 after a failed read within its shared retry budget. Preserve readable bytes
-and the existing cancellation checks; do not make damaged reads all-or-nothing.
+and the existing cancellation checks. Preserve partial recovery where possible.
 An empty range at or before the source end is valid; a range beyond it is not.
 
 `Source::unchanged` verifies that a selected source still represents the same
@@ -137,51 +137,25 @@ publication callbacks. Do not replace verified atomic publication with a raw
 file write. Cancellation, failed writes and partial outputs must retain their
 existing cleanup and preservation behavior.
 
-## Security review notes
+## What the public tests cover
 
-A review of the version-5 design found no weakness that justifies a new
-format version. Record the reasoning here so a later session does not
-"improve" a part that is already sound:
+The public header exposes the purpose, key mode, size and creator version.
+Use the authenticated record inventory when deciding which data is available.
+Checksums used to locate damage do not replace authentication. The format does
+not detect rollback to an older valid file.
 
-- Every file has a fresh 32-byte salt and file ID, so every file has its own
-  HKDF keys. A block nonce is the random base nonce XOR the block index and
-  each index is encrypted once, so AES-GCM nonce reuse cannot occur.
-- Block AAD binds index, block count, length, last-block flag, root hash, file
-  ID and revision. Blocks cannot be reordered, dropped, truncated or moved
-  between files or revisions.
-- The header HMAC is checked before any GCM block and commits to the key.
-  That closes the multi-key ciphertext attacks plain AES-GCM allows.
-- Argon2id parameters are fixed and other values are refused, so a file
-  cannot ask the reader for a weaker derivation.
-- Public parity and bootstrap checksums only locate damage. Validity always
-  comes from the header HMAC, GCM tags, record HMAC and data hash.
+The low-level `validPassword` function accepts at least one Unicode scalar
+and at most 1,024 UTF-8 bytes. These bounds describe the reader's input.
+Use a strong, unique passphrase for real data.
 
-Known, accepted limits: the public header shows purpose, key mode, size and
-creator version; file size reveals data size; there is no rollback anchor by
-decision. Raising Argon2 memory or hiding those header fields would need a new
-format version, new golden fixtures and the user's approval, and neither
-closes a practical attack today.
+Run commands from the public repository root.
 
-## Changes and checks
-
-Password bounds are part of the format rules: at least one Unicode scalar and
-at most 1024 UTF-8 bytes, with no further minimum length (r361).
-Keep FILE-FORMAT.txt, all version-5 golden fixtures, cryptographic constants,
-labels, key derivation, record schemas and recovery thresholds unchanged.
-Refactoring must preserve byte-identical fixed-randomness output and must not
-reduce the recoverable results of damaged inputs.
-
-| Check | Coverage |
+| Command | Coverage |
 | --- | --- |
-| `make test-format-reference` | Specification/fixture integrity and the independent reference implementation |
-| `make test-format-v5` | Core, golden bytes, malformed input, adapters, streaming, storage and recovery integration |
-| `make test-format-spread` | Recorded recovery thresholds under distributed damage |
-| `record_adapter_tests` | Qt facade contracts, source lifetime, healthy/repaired reads, purpose/password rejection, cancellation and source changes |
-| `make test-import-security test-portable-import` | Import selection, trust boundaries and portable preferences |
-| `make test-file-processes` | Helpers and file-operation protocols when those change |
+| `python3 verify.py` | Public source inventory, helper syntax, specification and fixture hashes |
+| `python3 format/tests/reference_format5.py --require-cryptography` | Independent reproduction of the published files |
+| `python3 verify.py --recovery` | Intact and damaged backups, wrong-password rejection and distributed damage |
 
-Run buffer and Notes regressions before full UI checks when an integration
-touches their capture, import, backup or Exit paths. Keep Linux and Windows
-default test registrations current and report unavailable native platform
-checks. Long-running large-file tests retain their separate release checks.
-Do not add timing claims without the required storage measurements.
+See the [verification guide](../research-tests/README.md) for requirements and limits.
+The desktop integration functions described above are provided as context.
+The public tests build only the standalone format code.

@@ -13,19 +13,24 @@ def collapse(text):
 def strip_python(source):
     lines = source.splitlines(keepends=True)
     cuts = {}
+    literals = set()
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        row, column = token.start
         if token.type == tokenize.COMMENT:
-            row, column = token.start
-            if lines[row - 1][:column].strip():
-                cuts[row] = column
+            cuts[row] = column
+        elif token.end[0] > row:
+            literals.update(range(row, token.end[0] + 1))
     kept = []
     for number, line in enumerate(lines, 1):
-        if line.lstrip().startswith('#'):
-            continue
         if number in cuts:
-            line = line[:cuts[number]].rstrip() + ('\n' if line.endswith('\n') else '')
+            code = line[:cuts[number]].rstrip()
+            if not code:
+                continue
+            line = code + ('\n' if line.endswith('\n') else '')
+        if number not in literals and not line.strip() and (not kept or not kept[-1].strip()):
+            continue
         kept.append(line)
-    return collapse(''.join(kept))
+    return ''.join(kept)
 
 
 def strip_cpp(source):

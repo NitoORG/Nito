@@ -5,6 +5,7 @@
 #include <QMap>
 #include <memory>
 
+namespace ManagedFiles { struct Data; }
 namespace TrustedServers {
 using File = std::shared_ptr<const QString>;
 struct Entry {
@@ -41,6 +42,7 @@ bool validateData(const QByteArray &data, QString *error = nullptr);
 bool inspectData(const QByteArray &, QVector<Entry> &, QString *error = nullptr);
 bool selectData(const QByteArray &, const QVector<Entry> &, QByteArray &, QString *error = nullptr);
 bool canImportData(const QString &dataDirectory, const QByteArray &data, QString *error = nullptr);
+bool stageImport(const QString &root, ManagedFiles::Data &, const QByteArray &data, QString *error);
 bool importData(const QByteArray &data, QString *error = nullptr);
 bool importData(const QString &dataDirectory, const QByteArray &data, QString *error = nullptr);
 }

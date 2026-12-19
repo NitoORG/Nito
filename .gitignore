@@ -4,3 +4,5 @@ __pycache__/
 /network/network
 /network/network.exe
 Nito-*-third-party-sources.tar.gz*
+/build-public-reader/
+/.venv-reader/

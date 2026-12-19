@@ -261,8 +261,9 @@ class Users:
     def require_complete(self):
         missing = [name for name in REQUIRED_PROGRAMS if not self.find(name)]
         if missing:
+            hint = ' (apk add shadow)' if self.find('apk') and 'useradd' in missing else ''
             fail('Nito Users is not available on this server, because not all of its functions would work here. The detail names what is missing.',
-                 'unsupported', ', '.join(missing))
+                 'unsupported', ', '.join(missing) + hint)
         config = self.daemon and self.daemon.get('config')
         if not config or not config.startswith('/') or os.path.realpath(config) != os.path.realpath('/etc/ssh/sshd_config') or not self.sshd():
             fail('Nito Users works only when the OpenSSH server of this connection uses /etc/ssh/sshd_config. This server does not, or Nito could not verify it.',
